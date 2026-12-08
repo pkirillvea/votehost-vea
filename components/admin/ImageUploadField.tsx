@@ -2,12 +2,12 @@
 
 import { useRef, useState } from "react"
 import { Pencil, Trash2, ImagePlus } from "lucide-react"
-import { avatarPreset, logoPreset, resizeForUpload } from "@/lib/clientImage"
+import { avatarPreset, brandPreset, logoPreset, resizeForUpload, uploadFilename } from "@/lib/clientImage"
 import { uploadImage, deleteImage } from "@/lib/imageHost"
 import AvatarCropModal from "./AvatarCropModal"
 
 interface Props {
-  preset: "avatar" | "logo"
+  preset: "avatar" | "logo" | "brand"
   url: string
   setUrl: (url: string) => void
   deleteUrl: string
@@ -23,7 +23,7 @@ export default function ImageUploadField({ preset, url, setUrl, deleteUrl, setDe
   const [cropFile, setCropFile] = useState<File | null>(null)
 
   const isAvatar = preset === "avatar"
-  const imagePreset = isAvatar ? avatarPreset : logoPreset
+  const imagePreset = isAvatar ? avatarPreset : preset === "brand" ? brandPreset : logoPreset
 
   async function handleFile(file: File) {
     if (!file.type.startsWith("image/")) { setError("Please select an image file"); return }
@@ -37,7 +37,7 @@ export default function ImageUploadField({ preset, url, setUrl, deleteUrl, setDe
     try {
       if (deleteUrl) { await deleteImage(deleteUrl).catch(() => undefined); setDeleteUrl("") }
       const blob = await resizeForUpload(file, imagePreset)
-      const result = await uploadImage(blob, file.name.replace(/\.[^.]+$/, ".jpg"))
+      const result = await uploadImage(blob, uploadFilename(file.name, blob))
       setUrl(result.url)
       setDeleteUrl(result.deleteUrl)
     } catch (e) {
@@ -53,7 +53,7 @@ export default function ImageUploadField({ preset, url, setUrl, deleteUrl, setDe
     setUploading(true)
     try {
       if (deleteUrl) { await deleteImage(deleteUrl).catch(() => undefined); setDeleteUrl("") }
-      const name = (cropFile?.name ?? "photo").replace(/\.[^.]+$/, ".jpg")
+      const name = uploadFilename(cropFile?.name ?? "photo", blob)
       const result = await uploadImage(blob, name)
       setUrl(result.url)
       setDeleteUrl(result.deleteUrl)

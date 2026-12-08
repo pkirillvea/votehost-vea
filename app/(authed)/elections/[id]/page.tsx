@@ -104,6 +104,8 @@ export default async function EditElectionPage({ params }: { params: Promise<{ i
           emailLogoUrl: election.emailLogoUrl,
           emailLogoDeleteUrl: election.emailLogoDeleteUrl,
           emailFooter: election.emailFooter,
+          brandLogoUrl: election.brandLogoUrl,
+          brandLogoDeleteUrl: election.brandLogoDeleteUrl,
           firstReminderDays: election.firstReminderDays,
           autoActivate: election.autoActivate,
           autoSendResults: election.autoSendResults,

@@ -29,6 +29,8 @@ interface Props {
     emailLogoUrl?: string | null
     emailLogoDeleteUrl?: string | null
     emailFooter?: string | null
+    brandLogoUrl?: string | null
+    brandLogoDeleteUrl?: string | null
     firstReminderDays?: number | null
     autoActivate?: boolean | null
     autoSendResults?: boolean | null
@@ -161,6 +163,8 @@ export default function ElectionForm({
   const [emailLogoUrl, setEmailLogoUrl] = useState(initialValues?.emailLogoUrl ?? "")
   const [emailLogoDeleteUrl, setEmailLogoDeleteUrl] = useState(initialValues?.emailLogoDeleteUrl ?? "")
   const [emailFooter, setEmailFooter] = useState(initialValues?.emailFooter ?? "")
+  const [brandLogoUrl, setBrandLogoUrl] = useState(initialValues?.brandLogoUrl ?? "")
+  const [brandLogoDeleteUrl, setBrandLogoDeleteUrl] = useState(initialValues?.brandLogoDeleteUrl ?? "")
   const [firstReminderDays, setFirstReminderDays] = useState(
     initialValues?.firstReminderDays != null ? String(initialValues.firstReminderDays) : ""
   )
@@ -201,6 +205,8 @@ export default function ElectionForm({
       emailLogoUrl: emailLogoUrl.trim(),
       emailLogoDeleteUrl: emailLogoDeleteUrl.trim(),
       emailFooter: emailFooter.trim(),
+      brandLogoUrl: brandLogoUrl.trim(),
+      brandLogoDeleteUrl: brandLogoDeleteUrl.trim(),
       firstReminderDays,
       autoActivate,
       autoSendResults,
@@ -240,6 +246,8 @@ export default function ElectionForm({
       emailLogoUrl: emailLogoUrl || null,
       emailLogoDeleteUrl: emailLogoDeleteUrl || null,
       emailFooter: emailFooter || null,
+      brandLogoUrl: brandLogoUrl || null,
+      brandLogoDeleteUrl: brandLogoDeleteUrl || null,
       firstReminderDays: firstReminderDays !== "" ? parseInt(firstReminderDays, 10) : null,
       autoActivate,
       autoSendResults,
@@ -274,6 +282,8 @@ export default function ElectionForm({
           emailLogoUrl: "Header image URL",
           emailLogoDeleteUrl: "Header image delete URL",
           emailFooter: "Email footer",
+          brandLogoUrl: "Brand logo URL",
+          brandLogoDeleteUrl: "Brand logo delete URL",
           firstReminderDays: "First reminder",
         }
         setError(
@@ -873,6 +883,18 @@ export default function ElectionForm({
                 setDeleteUrl={setEmailLogoDeleteUrl}
                 disabled={saving || settingsLocked}
               />
+            </div>
+            <div>
+              <VhLabel>Brand logo (optional override)</VhLabel>
+              <ImageUploadField
+                preset="brand"
+                url={brandLogoUrl}
+                setUrl={setBrandLogoUrl}
+                deleteUrl={brandLogoDeleteUrl}
+                setDeleteUrl={setBrandLogoDeleteUrl}
+                disabled={saving || settingsLocked}
+              />
+              <p className="mt-1.5 text-[12px]" style={{ color: "var(--vh-muted)" }}>Shown on this election&apos;s ballot pages and email headers. Leave empty to use the system logo (System Settings → Branding).</p>
             </div>
             <div>
               <VhLabel htmlFor="emailMessage">Intro message</VhLabel>

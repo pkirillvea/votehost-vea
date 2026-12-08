@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import BackupRestorePanel from "@/components/admin/BackupRestorePanel"
 import ActivityLogTable from "@/components/admin/ActivityLogTable"
+import ImageUploadField from "@/components/admin/ImageUploadField"
 
 // ─── Security tab ────────────────────────────────────────────────────────────
 
@@ -259,6 +260,112 @@ function GeneralSettings({ hasActiveElections }: { hasActiveElections: boolean }
 
       <hr className="my-8 border-zinc-200" />
       <BackupRestorePanel hasActiveElections={hasActiveElections} />
+    </div>
+  )
+}
+
+// ─── Branding tab ────────────────────────────────────────────────────────────
+
+function BrandingSettings() {
+  const router = useRouter()
+  const [orgName, setOrgName] = useState("")
+  const [logoUrl, setLogoUrl] = useState("")
+  const [logoDeleteUrl, setLogoDeleteUrl] = useState("")
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [status, setStatus] = useState<"idle" | "saved" | "error">("idle")
+  const [errorMsg, setErrorMsg] = useState("")
+
+  useEffect(() => {
+    fetch("/api/settings/general")
+      .then((r) => r.json())
+      .then((d) => {
+        setOrgName(d.org_name ?? "")
+        setLogoUrl(d.brand_logo_url ?? "")
+        setLogoDeleteUrl(d.brand_logo_delete_url ?? "")
+        setLoading(false)
+      })
+      .catch(() => setLoading(false))
+  }, [])
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault()
+    setSaving(true)
+    setStatus("idle")
+    setErrorMsg("")
+    try {
+      const res = await fetch("/api/settings/general", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ org_name: orgName, brand_logo_url: logoUrl, brand_logo_delete_url: logoDeleteUrl }),
+      })
+      const data = await res.json()
+      if (res.ok) {
+        setStatus("saved")
+        router.refresh()
+      } else {
+        setStatus("error")
+        setErrorMsg(data.error ?? "Failed to save")
+      }
+    } catch {
+      setStatus("error")
+      setErrorMsg("Failed to save")
+    } finally {
+      setSaving(false)
+      setTimeout(() => setStatus("idle"), 3000)
+    }
+  }
+
+  return (
+    <div>
+      {loading ? (
+        <p className="text-zinc-400 text-sm">Loading…</p>
+      ) : (
+        <form onSubmit={handleSave} className="space-y-5">
+          <div className="space-y-1.5">
+            <Label htmlFor="org_name">Organization name</Label>
+            <Input
+              id="org_name"
+              placeholder={BRAND_NAME}
+              value={orgName}
+              maxLength={120}
+              onChange={(e) => setOrgName(e.target.value)}
+              className="bg-white"
+              autoComplete="off"
+            />
+            <p className="text-xs text-zinc-400">
+              Used as the logo&apos;s alt text and in the browser tab title on voter pages. Defaults to {BRAND_NAME}.
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label>Brand logo</Label>
+            <div className="max-w-sm">
+              <ImageUploadField
+                preset="brand"
+                url={logoUrl}
+                setUrl={setLogoUrl}
+                deleteUrl={logoDeleteUrl}
+                setDeleteUrl={setLogoDeleteUrl}
+                disabled={saving}
+              />
+            </div>
+            <p className="text-xs text-zinc-400">
+              Shown at the top of voter emails and ballot pages. Square-ish works best; resized to 512px on the long
+              side, and transparent PNGs keep their transparency. Elections can override it under Settings → Basics.
+              Without a logo, voter pages show the {BRAND_NAME} mark and emails show no header logo.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <Button type="submit" disabled={saving}>
+              {saving ? "Saving…" : "Save"}
+            </Button>
+            {status === "saved" && <span className="text-sm text-green-600">Saved.</span>}
+            {status === "error" && <span className="text-sm text-red-600">{errorMsg}</span>}
+          </div>
+        </form>
+      )}
     </div>
   )
 }
@@ -905,6 +1012,7 @@ function EmailSettingsTab() {
 
 const TABS = [
   { key: "general",  label: "General" },
+  { key: "branding", label: "Branding" },
   { key: "email",    label: "Email" },
   { key: "security", label: "Security" },
   { key: "activity", label: "Activity" },
@@ -950,6 +1058,7 @@ export default function SettingsPage({ hasActiveElections }: { hasActiveElection
 
       {tab === "security" && <SecuritySettings />}
       {tab === "general"  && <GeneralSettings hasActiveElections={hasActiveElections} />}
+      {tab === "branding" && <BrandingSettings />}
       {tab === "email"    && <EmailSettingsTab />}
       {tab === "activity" && (
         <div>
