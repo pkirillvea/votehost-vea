@@ -30,6 +30,13 @@ const imageOrPathField = z.preprocess(
   )
 )
 
+// System Settings → Branding. Empty strings clear a value.
+export const BrandingSettingsSchema = z.object({
+  org_name: z.string().trim().max(120, "Organization name is too long").optional(),
+  brand_logo_url: imageOrPathField.optional().nullable(),
+  brand_logo_delete_url: imageOrPathField.optional().nullable(),
+})
+
 export const ElectionBaseSchema = z.object({
   title: z.string().min(1, "Title is required"),
   description: z.string().optional(),
@@ -42,6 +49,8 @@ export const ElectionBaseSchema = z.object({
   emailLogoUrl: imageOrPathField.optional().nullable(),
   emailLogoDeleteUrl: imageOrPathField.optional().nullable(),
   emailFooter: z.string().optional().nullable(),
+  brandLogoUrl: imageOrPathField.optional().nullable(),
+  brandLogoDeleteUrl: imageOrPathField.optional().nullable(),
   firstReminderDays: z.number().int().positive().nullish(),
   autoActivate: z.boolean().optional(),
   autoSendResults: z.boolean().optional(),

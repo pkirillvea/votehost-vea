@@ -127,6 +127,8 @@ export const FIELD_LABELS: Record<string, string> = {
   emailLogoUrl:       "Email logo",
   emailLogoDeleteUrl: "Email logo",
   emailFooter:        "Email footer",
+  brandLogoUrl:       "Brand logo",
+  brandLogoDeleteUrl: "Brand logo",
   firstReminderDays:  "Reminder days",
   autoActivate:       "Auto-activate",
   allowBallotReplacement: "Allow ballot replacement",
@@ -135,6 +137,9 @@ export const FIELD_LABELS: Record<string, string> = {
   // General settings
   image_retention_days: "Image retention",
   display_time_zone:    "Display time zone",
+  org_name:             "Organization name",
+  brand_logo_url:       "Brand logo",
+  brand_logo_delete_url: "Brand logo",
   // Security settings
   notifyAdminsOnReset:  "Notify admins on reset",
   // Email settings

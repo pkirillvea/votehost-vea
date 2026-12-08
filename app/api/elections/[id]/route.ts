@@ -12,6 +12,7 @@ import { computeTallyHash } from "@/lib/verification"
 import { sendElectionResultsEmail } from "@/lib/sendElectionResultsEmail"
 import { recordActivity } from "@/lib/recordActivity"
 import { electionHasWriteIns } from "@/lib/writeIn"
+import { getSystemBrandLogoDeleteUrl } from "@/lib/systemBranding"
 
 const UPLOADS_DIR = join(process.cwd(), "public", "uploads")
 
@@ -70,6 +71,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       emailLogoUrl: true,
       emailLogoDeleteUrl: true,
       emailFooter: true,
+      brandLogoUrl: true,
+      brandLogoDeleteUrl: true,
       firstReminderDays: true,
       autoActivate: true,
       heroColor: true,
@@ -444,6 +447,7 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
       status: true,
       archived: true,
       emailLogoDeleteUrl: true,
+      brandLogoDeleteUrl: true,
       questions: { select: { options: { select: { photoDeleteUrl: true } } } },
     },
   })
@@ -477,6 +481,11 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
 
   const deleteUrls: string[] = []
   if (election.emailLogoDeleteUrl) deleteUrls.push(election.emailLogoDeleteUrl)
+  // The election's own brand-logo override goes with it; the system brand logo
+  // (System Settings → Branding) is never removed here, even if the URLs match.
+  if (election.brandLogoDeleteUrl && election.brandLogoDeleteUrl !== (await getSystemBrandLogoDeleteUrl())) {
+    deleteUrls.push(election.brandLogoDeleteUrl)
+  }
   for (const q of election.questions) {
     for (const o of q.options) {
       if (o.photoDeleteUrl) deleteUrls.push(o.photoDeleteUrl)

@@ -5,13 +5,22 @@ import type { Prisma } from "@/lib/generated/prisma/client"
 import { csrfCheck } from "@/lib/csrf"
 import { getDisplayTimeZone, invalidateTimezoneCache, isValidTimeZone, SETTING_KEY as TZ_SETTING_KEY } from "@/lib/timezone"
 import { recordActivity } from "@/lib/recordActivity"
+import { BrandingSettingsSchema } from "@/lib/validations"
+import {
+  ORG_NAME_KEY,
+  BRAND_LOGO_URL_KEY,
+  BRAND_LOGO_DELETE_URL_KEY,
+  invalidateSystemBrandingCache,
+} from "@/lib/systemBranding"
+
+const BRANDING_KEYS = [ORG_NAME_KEY, BRAND_LOGO_URL_KEY, BRAND_LOGO_DELETE_URL_KEY] as const
 
 export async function GET() {
   const session = await requireRole("ADMIN")
   if (!session) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
 
   const [rows, effectiveTz] = await Promise.all([
-    db.setting.findMany({ where: { key: "image_retention_days" } }),
+    db.setting.findMany({ where: { key: { in: ["image_retention_days", ...BRANDING_KEYS] } } }),
     getDisplayTimeZone(),
   ])
   const s: Record<string, string> = {}
@@ -20,6 +29,9 @@ export async function GET() {
   return NextResponse.json({
     image_retention_days: s.image_retention_days ?? "30",
     display_time_zone: effectiveTz,
+    org_name: s[ORG_NAME_KEY] ?? "",
+    brand_logo_url: s[BRAND_LOGO_URL_KEY] ?? "",
+    brand_logo_delete_url: s[BRAND_LOGO_DELETE_URL_KEY] ?? "",
   })
 }
 
@@ -57,6 +69,20 @@ export async function PUT(req: Request) {
     }))
   }
 
+  const brandingInBody = BRANDING_KEYS.filter((k) => k in body)
+  const brandingValues: Record<string, string> = {}
+  if (brandingInBody.length > 0) {
+    const parsed = BrandingSettingsSchema.safeParse(Object.fromEntries(brandingInBody.map((k) => [k, body[k] ?? ""])))
+    if (!parsed.success) {
+      return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid branding settings" }, { status: 400 })
+    }
+    for (const k of brandingInBody) {
+      const value = String(parsed.data[k] ?? "")
+      brandingValues[k] = value
+      updates.push(db.setting.upsert({ where: { key: k }, update: { value }, create: { key: k, value } }))
+    }
+  }
+
   if (updates.length === 0) {
     return NextResponse.json({ error: "No valid fields provided" }, { status: 400 })
   }
@@ -71,8 +97,12 @@ export async function PUT(req: Request) {
       ? db.setting.findUnique({ where: { key: TZ_SETTING_KEY } }).then((r) => r?.value ?? "UTC")
       : Promise.resolve(null),
   ])
+  const beforeBranding = brandingInBody.length > 0
+    ? Object.fromEntries((await db.setting.findMany({ where: { key: { in: brandingInBody } } })).map((r) => [r.key, r.value]))
+    : {}
 
   await db.$transaction(updates)
+  if (brandingInBody.length > 0) invalidateSystemBrandingCache()
 
   // Invalidate AFTER the DB write so the next getDisplayTimeZone() reads the new value.
   if ("display_time_zone" in body) invalidateTimezoneCache()
@@ -82,6 +112,10 @@ export async function PUT(req: Request) {
     changes.image_retention_days = { from: beforeRetention, to: String(body.image_retention_days ?? "30") }
   if ("display_time_zone" in body && beforeTzRow !== null)
     changes.display_time_zone = { from: beforeTzRow, to: body.display_time_zone }
+  for (const k of brandingInBody) {
+    const from = beforeBranding[k] ?? ""
+    if (from !== brandingValues[k]) changes[k] = { from, to: brandingValues[k] }
+  }
 
   await recordActivity({
     session,

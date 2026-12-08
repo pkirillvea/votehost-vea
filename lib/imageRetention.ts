@@ -43,6 +43,9 @@ export async function purgeElectionImages(electionId: string): Promise<void> {
 
   if (!election || election.imagesPurgedAt) return
 
+  // Only the per-election email header image and candidate photos are purged.
+  // Brand logos (Election.brandLogoUrl and the system brand logo setting) are
+  // deliberately excluded: they're reused across elections and voter pages.
   const urls: string[] = []
   if (election.emailLogoUrl) urls.push(election.emailLogoUrl)
   for (const q of election.questions) {

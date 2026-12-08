@@ -43,6 +43,11 @@ model Election {
   emailLogoDeleteUrl String?
   emailFooter      String?
 
+  // Per-election brand logo override (falls back to the system brand logo setting).
+  // Not purged by the image-retention sweep.
+  brandLogoUrl       String?
+  brandLogoDeleteUrl String?
+
   firstReminderDays  Int?
   resultsEmailSentAt DateTime?
   imagesPurgedAt     DateTime?

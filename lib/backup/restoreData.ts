@@ -30,6 +30,14 @@ export async function restoreDatabase(
     (q as { type?: string }).type === "WRITE_IN" ? { ...q, type: "COMMENT" as const } : q
   )
 
+  // Schema v1–v3 archives predate the per-election brand logo override.
+  // Default the fields explicitly so the election falls back to the system logo.
+  const elections = data.elections.map((e) => ({
+    ...e,
+    brandLogoUrl: e.brandLogoUrl ?? null,
+    brandLogoDeleteUrl: e.brandLogoDeleteUrl ?? null,
+  }))
+
   await db.$transaction(async (tx) => {
     // Delete children before parents to respect FK constraints.
     // WriteInMerge FKs both Election and Question; BallotReceipt FKs Election.
@@ -47,8 +55,8 @@ export async function restoreDatabase(
     }
 
     // Insert parents before children.
-    if (data.elections.length > 0) {
-      await tx.election.createMany({ data: data.elections })
+    if (elections.length > 0) {
+      await tx.election.createMany({ data: elections })
     }
     if (questions.length > 0) {
       await tx.question.createMany({ data: questions })
