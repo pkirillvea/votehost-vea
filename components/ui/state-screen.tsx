@@ -1,10 +1,14 @@
 "use client"
 
 import Link from "next/link"
-import { BrandMark } from "@/components/ui/brand-mark"
+import { BrandLogo } from "@/components/ui/brand-logo"
+import { PoweredBy } from "@/components/ui/powered-by"
+import type { ResolvedBranding } from "@/lib/brandingResolver"
 import { cn } from "@/lib/utils"
 
 interface Props {
+  /** Resolved server-side (lib/brandingResolver). */
+  branding: ResolvedBranding
   icon: string
   iconBg?: string
   title: string
@@ -20,6 +24,7 @@ interface Props {
 }
 
 export function StateScreen({
+  branding,
   icon,
   iconBg = "bg-vh-surface-3",
   title,
@@ -37,7 +42,7 @@ export function StateScreen({
     <div className={cn("min-h-screen bg-vh-bg flex flex-col", className)}>
       {/* Minimal header */}
       <header className="px-4 sm:px-6 py-5 border-b border-vh-line bg-vh-surface">
-        <BrandMark size={28} />
+        <BrandLogo branding={branding} />
       </header>
 
       {/* Centered content */}
@@ -87,6 +92,7 @@ export function StateScreen({
           </Link>
         )}
       </div>
+      <PoweredBy />
     </div>
   )
 }

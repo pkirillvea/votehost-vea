@@ -2,7 +2,9 @@
 
 import { useState, useRef, useMemo, useEffect } from "react"
 import { useRouter } from "next/navigation"
-import { BrandMark } from "@/components/ui/brand-mark"
+import { BrandLogo } from "@/components/ui/brand-logo"
+import { PoweredBy } from "@/components/ui/powered-by"
+import type { ResolvedBranding } from "@/lib/brandingResolver"
 import { OptionCard } from "@/components/ui/option-card"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
@@ -68,6 +70,8 @@ interface Props {
   token: string
   electionId: string
   electionTitle: string
+  /** Resolved server-side (lib/brandingResolver); the VoteHost mark when no logo is set. */
+  branding: ResolvedBranding
   electionDescription?: string | null
   questions: Question[]
   replaceMode?: boolean
@@ -115,7 +119,7 @@ function RcvAvatar({ option, size = 40 }: { option: Option; size?: number }) {
   )
 }
 
-export default function BallotForm({ token, electionId, electionTitle, electionDescription, questions, replaceMode = false }: Props) {
+export default function BallotForm({ token, electionId, electionTitle, branding, electionDescription, questions, replaceMode = false }: Props) {
   const router = useRouter()
 
   // 0..questions.length-1 = ballot step; questions.length = review
@@ -777,7 +781,7 @@ export default function BallotForm({ token, electionId, electionTitle, electionD
     return (
       <div className="min-h-screen bg-vh-bg flex flex-col">
         <header className="px-4 sm:px-6 py-5 border-b border-vh-line bg-vh-surface">
-          <BrandMark size={28} />
+          <BrandLogo branding={branding} />
         </header>
 
         <div className="flex flex-1 flex-col items-center justify-center px-4 sm:px-6 py-10 sm:py-16">
@@ -828,6 +832,7 @@ export default function BallotForm({ token, electionId, electionTitle, electionD
             Lost your receipt code? Your original ballot still counts — without the code it cannot be replaced.
           </p>
         </div>
+        <PoweredBy />
       </div>
     )
   }
@@ -1009,7 +1014,7 @@ export default function BallotForm({ token, electionId, electionTitle, electionD
               >
                 ←
               </button>
-              <BrandMark size={28} />
+              <BrandLogo branding={branding} logoHeight={28} />
               <div className="flex-1 min-w-0">
                 <p className="text-base font-semibold text-vh-ink">Review your ballot</p>
                 <p className="text-xs text-vh-muted truncate">{electionTitle}</p>
@@ -1021,6 +1026,7 @@ export default function BallotForm({ token, electionId, electionTitle, electionD
               Check your answers below. Use Edit to change any response before submitting.
             </p>
             {reviewCards}
+            <PoweredBy className="pt-6" />
           </div>
         </div>
 
@@ -1030,7 +1036,7 @@ export default function BallotForm({ token, electionId, electionTitle, electionD
             className="w-[260px] flex-shrink-0 sticky top-0 h-screen border-r border-vh-line bg-vh-surface overflow-y-auto flex flex-col"
             style={{ padding: "28px 20px" }}
           >
-            <BrandMark size={28} className="mb-8" />
+            <BrandLogo branding={branding} className="mb-8" />
             <p className="text-[15px] font-semibold text-vh-ink mb-4 break-words">{electionTitle}</p>
             <div className="flex-1" />
             <button
@@ -1052,6 +1058,7 @@ export default function BallotForm({ token, electionId, electionTitle, electionD
               <div className="space-y-4">
                 {reviewCards}
               </div>
+              <PoweredBy className="pt-10" />
             </div>
           </main>
         </div>
@@ -1075,7 +1082,7 @@ export default function BallotForm({ token, electionId, electionTitle, electionD
       {/* ── Mobile sticky header ── */}
       <header className="md:hidden fixed top-0 left-0 right-0 z-20 bg-vh-surface border-b border-vh-line">
         <div className="flex items-center justify-between px-4 h-12">
-          <BrandMark size={28} />
+          <BrandLogo branding={branding} logoHeight={32} />
           <span
             className="inline-flex items-center gap-1 text-[11px] font-medium rounded-pill px-2.5 py-1"
             style={{ background: "var(--vh-surface-3)", color: "var(--vh-muted)" }}
@@ -1105,7 +1112,7 @@ export default function BallotForm({ token, electionId, electionTitle, electionD
           className="w-[260px] flex-shrink-0 sticky top-0 h-screen border-r border-vh-line bg-vh-surface overflow-y-auto flex flex-col"
           style={{ padding: "28px 20px" }}
         >
-          <BrandMark size={28} className="mb-8" />
+          <BrandLogo branding={branding} className="mb-8" />
           <p className="text-[15px] font-semibold text-vh-ink mb-4 break-words">
             {electionTitle}
           </p>
@@ -1228,6 +1235,7 @@ export default function BallotForm({ token, electionId, electionTitle, electionD
                 Review &amp; submit →
               </button>
             </div>
+            <PoweredBy className="pt-10" />
           </div>
         </main>
       </div>
@@ -1275,6 +1283,7 @@ export default function BallotForm({ token, electionId, electionTitle, electionD
         {error && (
           <p role="alert" className="mt-3 text-sm" style={{ color: "var(--vh-danger)" }}>{error}</p>
         )}
+        <PoweredBy className="pt-8" />
       </div>
 
       {/* ── Mobile sticky footer ── */}

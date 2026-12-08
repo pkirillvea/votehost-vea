@@ -1,9 +1,18 @@
 import { db } from "@/lib/db"
 import { notFound } from "next/navigation"
-import { BrandMark } from "@/components/ui/brand-mark"
+import { BrandLogo } from "@/components/ui/brand-logo"
+import { PoweredBy } from "@/components/ui/powered-by"
+import { getSystemBranding } from "@/lib/systemBranding"
+import { resolveBranding } from "@/lib/brandingResolver"
+import type { Metadata } from "next"
 import CopyButton from "@/components/ui/copy-button"
 import ReceiptLookupForm from "./ReceiptLookupForm"
 import { formatDateOnlyInTz, getDisplayTimeZone } from "@/lib/timezone"
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { orgName } = resolveBranding(await getSystemBranding())
+  return { title: `${orgName} — Election verification` }
+}
 
 export default async function VerifyPage({
   params,
@@ -15,7 +24,7 @@ export default async function VerifyPage({
   const { electionId } = await params
   const { code } = await searchParams
 
-  const [election, tz] = await Promise.all([
+  const [election, tz, systemBranding] = await Promise.all([
     db.election.findUnique({
       where: { id: electionId },
       select: {
@@ -24,13 +33,16 @@ export default async function VerifyPage({
         status: true,
         tallyHash: true,
         tallyHashSetAt: true,
+        brandLogoUrl: true,
         _count: { select: { voters: true } },
       },
     }),
     getDisplayTimeZone(),
+    getSystemBranding(),
   ])
 
   if (!election) notFound()
+  const branding = resolveBranding(systemBranding, election.brandLogoUrl)
 
   const votedCount = await db.voter.count({
     where: { electionId, hasVoted: true },
@@ -45,7 +57,7 @@ export default async function VerifyPage({
   return (
     <div className="min-h-screen bg-vh-bg">
       <header className="px-4 sm:px-6 py-5 border-b border-vh-line bg-vh-surface">
-        <BrandMark size={28} />
+        <BrandLogo branding={branding} />
       </header>
 
       <div className="max-w-xl mx-auto px-4 py-10 sm:py-14 space-y-6">
@@ -126,6 +138,7 @@ export default async function VerifyPage({
           </div>
           <ReceiptLookupForm electionId={electionId} initialCode={code} timeZone={tz} />
         </div>
+        <PoweredBy />
       </div>
     </div>
   )

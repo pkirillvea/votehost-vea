@@ -5,19 +5,30 @@ import { canActivate } from "@/lib/canActivate"
 import { findVoterIdByToken } from "@/lib/voterToken"
 import { getDisplayTimeZone } from "@/lib/timezone"
 import { getOrganizerContactEmail } from "@/lib/email"
+import { getSystemBranding } from "@/lib/systemBranding"
+import { resolveBranding } from "@/lib/brandingResolver"
+import type { Metadata } from "next"
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { orgName } = resolveBranding(await getSystemBranding())
+  return { title: `${orgName} — Ballot` }
+}
 
 export default async function VotePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params
 
   // Phase 1: lightweight check — skips the questions/options join for invalid or
   // closed-election tokens (the common case for stale magic links in old emails).
-  const [voterId, tz, contactEmail] = await Promise.all([
+  const [voterId, tz, contactEmail, systemBranding] = await Promise.all([
     findVoterIdByToken(token),
     getDisplayTimeZone(),
     getOrganizerContactEmail(),
+    getSystemBranding(),
   ])
+  // Unknown link → system branding; once the election is known, its override applies.
+  const fallbackBranding = resolveBranding(systemBranding)
 
-  if (!voterId) return <ErrorScreen type="invalid" contactEmail={contactEmail} />
+  if (!voterId) return <ErrorScreen type="invalid" contactEmail={contactEmail} branding={fallbackBranding} />
 
   const quick = await db.voter.findUnique({
     where: { id: voterId },
@@ -32,14 +43,16 @@ export default async function VotePage({ params }: { params: Promise<{ token: st
           endsAt: true,
           autoActivate: true,
           allowBallotReplacement: true,
+          brandLogoUrl: true,
           _count: { select: { questions: true, voters: true } },
         },
       },
     },
   })
 
-  if (!quick) return <ErrorScreen type="invalid" contactEmail={contactEmail} />
+  if (!quick) return <ErrorScreen type="invalid" contactEmail={contactEmail} branding={fallbackBranding} />
 
+  const branding = resolveBranding(systemBranding, quick.election.brandLogoUrl)
   const now = new Date()
 
   // Lazy auto-activation safety net: if cron hasn't ticked yet but startsAt has passed.
@@ -66,18 +79,18 @@ export default async function VotePage({ params }: { params: Promise<{ token: st
 
   // Future startsAt (DRAFT or ACTIVE) → save-the-date with concrete open date.
   if (quick.election.startsAt && now < quick.election.startsAt) {
-    return <ErrorScreen type="not-open" startsAt={quick.election.startsAt.toISOString()} timeZone={tz} />
+    return <ErrorScreen branding={branding} type="not-open" startsAt={quick.election.startsAt.toISOString()} timeZone={tz} />
   }
   // DRAFT with no startsAt, or past startsAt the organizer hasn't activated yet.
-  if (quick.election.status === "DRAFT") return <ErrorScreen type="draft-pending" contactEmail={contactEmail} />
+  if (quick.election.status === "DRAFT") return <ErrorScreen branding={branding} type="draft-pending" contactEmail={contactEmail} />
   // Genuinely finished (COMPLETED), or ACTIVE but past endsAt.
-  if (quick.election.status !== "ACTIVE") return <ErrorScreen type="closed" />
-  if (quick.election.endsAt && now > quick.election.endsAt) return <ErrorScreen type="closed" />
+  if (quick.election.status !== "ACTIVE") return <ErrorScreen branding={branding} type="closed" />
+  if (quick.election.endsAt && now > quick.election.endsAt) return <ErrorScreen branding={branding} type="closed" />
 
   // Already voted: allow replacement if enabled, otherwise show error screen.
   if (quick.hasVoted) {
     if (!quick.election.allowBallotReplacement) {
-      return <ErrorScreen type="already-voted" />
+      return <ErrorScreen branding={branding} type="already-voted" />
     }
     // Fall through to Phase 2 with replaceMode=true — election is open and replacement is enabled.
   }
@@ -97,13 +110,14 @@ export default async function VotePage({ params }: { params: Promise<{ token: st
     },
   })
 
-  if (!voter) return <ErrorScreen type="invalid" contactEmail={contactEmail} />
+  if (!voter) return <ErrorScreen type="invalid" contactEmail={contactEmail} branding={branding} />
 
   return (
     <BallotForm
       token={token}
       electionId={voter.election.id}
       electionTitle={voter.election.title}
+      branding={branding}
       electionDescription={voter.election.description ?? undefined}
       replaceMode={quick.hasVoted}
       questions={voter.election.questions.map((q) => ({

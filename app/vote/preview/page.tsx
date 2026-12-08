@@ -1,4 +1,7 @@
 import BallotForm from "@/components/ballot/BallotForm"
+import type { Metadata } from "next"
+import { getSystemBranding } from "@/lib/systemBranding"
+import { resolveBranding } from "@/lib/brandingResolver"
 
 const SAMPLE_QUESTIONS = [
   {
@@ -68,7 +71,17 @@ const SAMPLE_QUESTIONS = [
   },
 ]
 
-export default function BallotPreviewPage() {
+export async function generateMetadata(): Promise<Metadata> {
+  const { orgName } = resolveBranding(await getSystemBranding())
+  return { title: `${orgName} — Ballot preview` }
+}
+
+// Reads System Settings → Branding at request time (not prerendered at build).
+export const dynamic = "force-dynamic"
+
+// Sample ballot with no election behind it, so only the system brand logo applies.
+export default async function BallotPreviewPage() {
+  const branding = resolveBranding(await getSystemBranding())
   return (
     <div>
       {/* Preview banner */}
@@ -83,6 +96,7 @@ export default function BallotPreviewPage() {
           token="preview"
           electionId="preview"
           electionTitle="2025 Annual HOA Election"
+          branding={branding}
           electionDescription="This is a preview of the voter ballot. Your selections won't be saved."
           questions={SAMPLE_QUESTIONS}
         />

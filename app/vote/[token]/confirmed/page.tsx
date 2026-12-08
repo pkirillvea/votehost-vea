@@ -1,8 +1,17 @@
 import { db } from "@/lib/db"
 import { notFound } from "next/navigation"
-import { BrandMark } from "@/components/ui/brand-mark"
+import { BrandLogo } from "@/components/ui/brand-logo"
+import { PoweredBy } from "@/components/ui/powered-by"
+import { getSystemBranding } from "@/lib/systemBranding"
+import { resolveBranding } from "@/lib/brandingResolver"
+import type { Metadata } from "next"
 import CopyButton from "@/components/ui/copy-button"
 import { findVoterIdByToken } from "@/lib/voterToken"
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { orgName } = resolveBranding(await getSystemBranding())
+  return { title: `${orgName} — Ballot` }
+}
 
 export default async function ConfirmedPage({
   params,
@@ -23,6 +32,7 @@ export default async function ConfirmedPage({
   if (!voter || !voter.hasVoted) notFound()
 
   const canReplace = voter.election.allowBallotReplacement
+  const branding = resolveBranding(await getSystemBranding(), voter.election.brandLogoUrl)
 
   const verifyLink = (
     <a
@@ -37,11 +47,11 @@ export default async function ConfirmedPage({
   return (
     <div className="min-h-screen bg-vh-bg flex flex-col">
       <header className="px-4 sm:px-6 py-5 border-b border-vh-line bg-vh-surface">
-        <BrandMark size={28} />
+        <BrandLogo branding={branding} />
       </header>
 
       <div className="flex flex-1 flex-col items-center justify-center px-4 sm:px-6 py-10 sm:py-16 text-center">
-        <BrandMark size={72} showWordmark={false} className="mb-6" />
+        <BrandLogo branding={branding} size={72} logoHeight={72} showWordmark={false} className="mb-6" />
 
         <h1 className="text-2xl font-semibold text-vh-ink mb-3 max-w-sm">
           {isReplaced ? "Your ballot has been replaced" : "Your vote has been recorded"}
@@ -87,6 +97,7 @@ export default async function ConfirmedPage({
           🔒 Recorded anonymously · You may close this window
         </p>
       </div>
+      <PoweredBy />
     </div>
   )
 }

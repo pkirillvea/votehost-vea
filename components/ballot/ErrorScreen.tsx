@@ -1,4 +1,5 @@
 import { StateScreen } from "@/components/ui/state-screen"
+import type { ResolvedBranding } from "@/lib/brandingResolver"
 
 interface Config {
   icon: string
@@ -54,7 +55,10 @@ export default function ErrorScreen({
   startsAt,
   timeZone = "UTC",
   contactEmail,
+  branding,
 }: {
+  /** Resolved server-side (lib/brandingResolver). */
+  branding: ResolvedBranding
   type: string
   startsAt?: string
   timeZone?: string
@@ -75,6 +79,7 @@ export default function ErrorScreen({
   if (cfg.showRecoverPrimary) {
     return (
       <StateScreen
+        branding={branding}
         icon={cfg.icon}
         iconBg={cfg.iconBg}
         title={cfg.title}
@@ -89,6 +94,7 @@ export default function ErrorScreen({
 
   return (
     <StateScreen
+      branding={branding}
       icon={cfg.icon}
       iconBg={cfg.iconBg}
       title={cfg.title}
