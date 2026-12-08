@@ -9,6 +9,7 @@ import ImageUploadField from "@/components/admin/ImageUploadField"
 import ActivationConfirmDialog from "@/components/admin/ActivationConfirmDialog"
 import EmailPreviewDialog from "@/components/admin/EmailPreviewDialog"
 import { useDisplayTimeZone } from "@/components/TimezoneProvider"
+import { plainTextToHtml } from "@/lib/plainTextToHtml"
 
 interface Props {
   electionId?: string
@@ -78,14 +79,14 @@ function buildPreviewHtml(opts: {
         <p style="color:oklch(0.52 0.008 255);margin:0 0 20px;font-size:14px;">
           You've been invited to vote in <strong style="color:oklch(0.32 0.012 255);">${electionTitle || "[Election Title]"}</strong>
         </p>
-        ${emailMessage ? `<p style="margin-bottom:20px;font-size:14px;color:oklch(0.32 0.012 255);">${emailMessage}</p>` : ""}
+        ${emailMessage ? `<div style="margin-bottom:20px;font-size:14px;color:oklch(0.32 0.012 255);">${plainTextToHtml(emailMessage)}</div>` : ""}
         <a href="#" style="display:inline-block;background:#3F66D9;color:#fff;padding:12px 22px;border-radius:10px;text-decoration:none;font-weight:600;font-size:15px;">
           Vote now →
         </a>
         <p style="color:oklch(0.52 0.008 255);font-size:12px;margin-top:28px;padding-top:20px;border-top:1px solid oklch(0.92 0.006 250);">
           This link is unique to you. Do not share it. It can only be used once.
         </p>
-        ${emailFooter ? `<p style="color:oklch(0.52 0.008 255);font-size:12px;margin-top:8px;">${emailFooter}</p>` : ""}
+        ${emailFooter ? `<div style="color:oklch(0.52 0.008 255);font-size:12px;margin-top:8px;">${plainTextToHtml(emailFooter)}</div>` : ""}
       </div>
     </div>
   </body></html>`
@@ -878,27 +879,28 @@ export default function ElectionForm({
               <textarea
                 id="emailMessage"
                 placeholder="Custom text shown above the Vote Now button"
-                rows={3}
+                rows={6}
                 value={emailMessage}
                 onChange={(e) => setEmailMessage(e.target.value)}
                 disabled={settingsLocked}
                 className={inputCls}
-                style={{ ...inputStyle, resize: "none", ...(settingsLocked ? { opacity: 0.5, cursor: "not-allowed" } : {}) }}
+                style={{ ...inputStyle, resize: "vertical", minHeight: 82, ...(settingsLocked ? { opacity: 0.5, cursor: "not-allowed" } : {}) }}
                 onFocus={onFocusIn}
                 onBlur={onFocusOut}
               />
+              <p className="mt-1.5 text-[12px]" style={{ color: "var(--vh-muted)" }}>Plain text. Blank line starts a new paragraph.</p>
             </div>
             <div>
               <VhLabel htmlFor="emailFooter">Footer text</VhLabel>
               <textarea
                 id="emailFooter"
                 placeholder="e.g. Questions? Contact us at hello@example.com"
-                rows={2}
+                rows={3}
                 value={emailFooter}
                 onChange={(e) => setEmailFooter(e.target.value)}
                 disabled={settingsLocked}
                 className={inputCls}
-                style={{ ...inputStyle, resize: "none", ...(settingsLocked ? { opacity: 0.5, cursor: "not-allowed" } : {}) }}
+                style={{ ...inputStyle, resize: "vertical", minHeight: 62, ...(settingsLocked ? { opacity: 0.5, cursor: "not-allowed" } : {}) }}
                 onFocus={onFocusIn}
                 onBlur={onFocusOut}
               />

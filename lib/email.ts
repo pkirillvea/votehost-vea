@@ -5,6 +5,7 @@ import { db } from "@/lib/db"
 import { absolutizeUrl } from "@/lib/absolutize-url"
 import { generateVoterToken, appendVoterToken } from "@/lib/voterToken"
 import { formatDateInTz, getDisplayTimeZone } from "@/lib/timezone"
+import { escapeHtml, plainTextToHtml } from "@/lib/plainTextToHtml"
 
 const ALL_KEYS = [
   "email_provider",
@@ -130,15 +131,6 @@ export type Payload = {
   electionId?: string | null
 }
 
-function escapeHtml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;")
-}
-
 
 function buildSubject(mode: EmailMode, customSubject: string | null | undefined, electionTitle: string): string {
   if (mode === "invite") {
@@ -202,7 +194,7 @@ function footerRow(emailFooter?: string | null): string {
   <table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
     <td style="border-top:1px solid ${C.line};padding-top:18px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;color:${C.muted};line-height:1.6;">
       🔒 This link is unique to you and works once. Your ballot is encrypted and not linked to your identity. Don't share this email.
-      ${emailFooter ? `<br><br>${escapeHtml(emailFooter)}` : ""}
+      ${emailFooter ? `<br><br>${plainTextToHtml(emailFooter)}` : ""}
     </td>
   </tr></table>
 </td></tr>`
@@ -231,7 +223,7 @@ function buildInviteHtml(p: Payload, tz: string): string {
     : ""
 
   const customMsg = p.emailMessage
-    ? `<tr><td style="padding:0 32px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">${escapeHtml(p.emailMessage)}</td></tr>`
+    ? `<tr><td style="padding:0 32px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">${plainTextToHtml(p.emailMessage)}</td></tr>`
     : ""
 
   return emailWrapper(`
@@ -311,7 +303,7 @@ function buildReminderEarlyHtml(p: Payload, tz: string): string {
       <table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
         <td style="border-top:1px solid ${C.line};padding-top:18px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;color:${C.muted};line-height:1.6;">
           Already voted? Ignore this — reminders stop automatically once your ballot is in.
-          ${p.emailFooter ? `<br><br>${escapeHtml(p.emailFooter)}` : ""}
+          ${p.emailFooter ? `<br><br>${plainTextToHtml(p.emailFooter)}` : ""}
         </td>
       </tr></table>
     </td></tr>
@@ -348,7 +340,7 @@ function buildReminderFinalHtml(p: Payload, tz: string): string {
       <table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
         <td style="border-top:1px solid ${C.line};padding-top:18px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;color:${C.muted};line-height:1.6;">
           🔒 This link is unique to you. Don't share this email.
-          ${p.emailFooter ? `<br><br>${escapeHtml(p.emailFooter)}` : ""}
+          ${p.emailFooter ? `<br><br>${plainTextToHtml(p.emailFooter)}` : ""}
         </td>
       </tr></table>
     </td></tr>
