@@ -72,7 +72,12 @@ export async function PUT(req: Request) {
   const brandingInBody = BRANDING_KEYS.filter((k) => k in body)
   const brandingValues: Record<string, string> = {}
   if (brandingInBody.length > 0) {
-    const parsed = BrandingSettingsSchema.safeParse(Object.fromEntries(brandingInBody.map((k) => [k, body[k] ?? ""])))
+    // An empty logo URL means "remove the logo": pass null so the URL validator accepts it.
+    const input = Object.fromEntries(brandingInBody.map((k) => [
+      k,
+      k === ORG_NAME_KEY ? (body[k] ?? "") : (body[k] ? body[k] : null),
+    ]))
+    const parsed = BrandingSettingsSchema.safeParse(input)
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid branding settings" }, { status: 400 })
     }
