@@ -20,7 +20,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   const election = await db.election.findUnique({
     where: { id },
-    select: { id: true, title: true, status: true, firstVoteAt: true },
+    select: { id: true, title: true, status: true, firstVoteAt: true, brandLogoUrl: true },
   })
   if (!election) return NextResponse.json({ error: "Not found" }, { status: 404 })
   if (election.status !== "ACTIVE") {
@@ -86,7 +86,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     )
   }
 
-  sendActivationCancelledVoterNotices(invitedVoters, election.title).catch((err) =>
+  sendActivationCancelledVoterNotices(invitedVoters, election.title, election.brandLogoUrl).catch((err) =>
     console.error("[cancel-activation] voter notifications threw:", err)
   )
   sendActivationCancelledAdminNotice(election.title, session.email, invitedVoters.length).catch((err) =>

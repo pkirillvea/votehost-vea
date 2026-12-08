@@ -19,6 +19,7 @@ type ElectionData = {
   emailSubject: string | null
   emailMessage: string | null
   emailLogoUrl: string | null
+  brandLogoUrl: string | null
   emailFooter: string | null
   endsAt: Date | null
 }
@@ -46,6 +47,7 @@ export async function sendOneInvite(
     emailSubject: election.emailSubject,
     emailMessage: election.emailMessage,
     emailLogoUrl: election.emailLogoUrl,
+    brandLogoUrl: election.brandLogoUrl,
     emailFooter: election.emailFooter,
     endsAt: election.endsAt?.toISOString(),
     voterId: voter.id,

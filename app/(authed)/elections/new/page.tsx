@@ -2,10 +2,12 @@ import { redirect } from "next/navigation"
 import { requireRole } from "@/lib/auth"
 import ElectionForm from "@/components/admin/ElectionForm"
 import Link from "next/link"
+import { getSystemBranding } from "@/lib/systemBranding"
 
 export default async function NewElectionPage() {
   const session = await requireRole("ORGANIZER")
   if (!session) redirect("/elections")
+  const systemBranding = await getSystemBranding()
 
   return (
     <div className="p-4 sm:p-8 max-w-[800px]">
@@ -15,7 +17,7 @@ export default async function NewElectionPage() {
         <span>New election</span>
       </div>
       <h1 className="text-[26px] font-semibold mb-5">New election</h1>
-      <ElectionForm />
+      <ElectionForm systemBranding={systemBranding} />
     </div>
   )
 }

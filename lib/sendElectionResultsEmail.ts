@@ -74,6 +74,7 @@ export async function sendElectionResultsEmail(
         magicLink: resultsUrl,
         emailSubject: election.emailSubject,
         emailLogoUrl: election.emailLogoUrl,
+        brandLogoUrl: election.brandLogoUrl,
         emailFooter: election.emailFooter,
         endsAt: election.endsAt?.toISOString(),
         results: resultsPayload,

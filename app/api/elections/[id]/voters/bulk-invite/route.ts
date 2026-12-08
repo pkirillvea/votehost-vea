@@ -30,6 +30,7 @@ export async function POST(
       emailSubject: true,
       emailMessage: true,
       emailLogoUrl: true,
+      brandLogoUrl: true,
       emailFooter: true,
       endsAt: true,
     },

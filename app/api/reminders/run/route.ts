@@ -127,6 +127,7 @@ export async function POST(req: Request) {
           emailSubject: election.emailSubject,
           emailMessage: election.emailMessage,
           emailLogoUrl: election.emailLogoUrl,
+          brandLogoUrl: election.brandLogoUrl,
           emailFooter: election.emailFooter,
           endsAt: election.endsAt!.toISOString(),
           daysLeft,

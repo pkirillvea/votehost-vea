@@ -9,10 +9,14 @@ import ImageUploadField from "@/components/admin/ImageUploadField"
 import ActivationConfirmDialog from "@/components/admin/ActivationConfirmDialog"
 import EmailPreviewDialog from "@/components/admin/EmailPreviewDialog"
 import { useDisplayTimeZone } from "@/components/TimezoneProvider"
-import { plainTextToHtml } from "@/lib/plainTextToHtml"
+import { escapeHtml, plainTextToHtml } from "@/lib/plainTextToHtml"
+import { resolveBranding, type SystemBranding } from "@/lib/brandingResolver"
+import { BRAND_NAME } from "@/lib/branding"
 
 interface Props {
   electionId?: string
+  /** System Settings → Branding values, for the email preview's brand logo fallback. */
+  systemBranding?: SystemBranding
   closedAt?: string | null
   closedByEmail?: string | null
   questionCount?: number
@@ -71,16 +75,19 @@ function buildPreviewHtml(opts: {
   emailLogoUrl: string
   emailMessage: string
   emailFooter: string
+  brandLogoUrl: string
+  systemBranding?: SystemBranding
 }) {
-  const { electionTitle, emailLogoUrl, emailMessage, emailFooter } = opts
+  const { electionTitle, emailLogoUrl, emailMessage, emailFooter, brandLogoUrl, systemBranding } = opts
+  // Same resolution as lib/email.ts brandRow(): election brand logo → system brand logo → none.
+  const branding = resolveBranding(systemBranding, brandLogoUrl)
   return `<!DOCTYPE html><html><body style="margin:0;padding:0;background:oklch(0.985 0.003 250);">
     <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:24px auto;padding:0 16px;">
       <div style="background:#fff;border-radius:16px;padding:32px;border:1px solid oklch(0.92 0.006 250);">
+        ${branding.logoUrl ? `<img src="${escapeHtml(branding.logoUrl)}" alt="${escapeHtml(branding.orgName)}" style="display:block;height:56px;width:auto;max-width:100%;margin-bottom:24px;" />` : ""}
         ${emailLogoUrl ? `<img src="${emailLogoUrl}" alt="" style="max-width:100%;margin-bottom:24px;display:block;border-radius:8px;" />` : ""}
-        <h1 style="font-size:22px;font-weight:600;margin:0 0 8px;letter-spacing:-0.02em;color:oklch(0.18 0.012 255);">You're invited to vote</h1>
-        <p style="color:oklch(0.52 0.008 255);margin:0 0 20px;font-size:14px;">
-          You've been invited to vote in <strong style="color:oklch(0.32 0.012 255);">${electionTitle || "[Election Title]"}</strong>
-        </p>
+        <h1 style="font-size:22px;font-weight:600;margin:0 0 4px;letter-spacing:-0.02em;color:oklch(0.18 0.012 255);">You're invited to vote</h1>
+        <p style="color:oklch(0.32 0.012 255);margin:0 0 20px;font-size:16px;font-weight:500;">${escapeHtml(electionTitle || "[Election Title]")}</p>
         ${emailMessage ? `<div style="margin-bottom:20px;font-size:14px;color:oklch(0.32 0.012 255);">${plainTextToHtml(emailMessage)}</div>` : ""}
         <a href="#" style="display:inline-block;background:#3F66D9;color:#fff;padding:12px 22px;border-radius:10px;text-decoration:none;font-weight:600;font-size:15px;">
           Vote now →
@@ -89,6 +96,10 @@ function buildPreviewHtml(opts: {
           This link is unique to you. Do not share it. It can only be used once.
         </p>
         ${emailFooter ? `<div style="color:oklch(0.52 0.008 255);font-size:12px;margin-top:8px;">${plainTextToHtml(emailFooter)}</div>` : ""}
+        <div style="display:flex;align-items:center;gap:6px;margin-top:20px;color:oklch(0.52 0.008 255);font-size:11.5px;">
+          <img src="/email-mark.png" alt="" width="14" height="14" style="display:block;width:14px;height:14px;" />
+          Powered by ${BRAND_NAME}
+        </div>
       </div>
     </div>
   </body></html>`
@@ -144,6 +155,7 @@ function VhCard({ children, title }: { children: React.ReactNode; title?: string
 
 export default function ElectionForm({
   electionId,
+  systemBranding,
   closedAt,
   closedByEmail,
   questionCount = 0,
@@ -191,7 +203,7 @@ export default function ElectionForm({
   const [confirmActivating, setConfirmActivating] = useState(false)
   const [pastStartConfirmOpen, setPastStartConfirmOpen] = useState(false)
 
-  const previewHtml = buildPreviewHtml({ electionTitle: title, emailLogoUrl, emailMessage, emailFooter })
+  const previewHtml = buildPreviewHtml({ electionTitle: title, emailLogoUrl, emailMessage, emailFooter, brandLogoUrl, systemBranding })
 
   function snapshot() {
     return JSON.stringify({

@@ -55,6 +55,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       magicLink: `${baseUrl}/vote/preview-link`,
       emailSubject: election.emailSubject,
       emailLogoUrl: election.emailLogoUrl,
+      brandLogoUrl: election.brandLogoUrl,
       emailFooter: election.emailFooter,
       endsAt: election.endsAt?.toISOString(),
       results: { totalVoters: raw.totalVoters, votedCount: raw.votedCount, turnoutPct, questions },

@@ -6,6 +6,8 @@ import { absolutizeUrl } from "@/lib/absolutize-url"
 import { generateVoterToken, appendVoterToken } from "@/lib/voterToken"
 import { formatDateInTz, getDisplayTimeZone } from "@/lib/timezone"
 import { escapeHtml, plainTextToHtml } from "@/lib/plainTextToHtml"
+import { getResolvedBranding } from "@/lib/systemBranding"
+import type { ResolvedBranding } from "@/lib/brandingResolver"
 
 const ALL_KEYS = [
   "email_provider",
@@ -110,6 +112,8 @@ export type Payload = {
   emailMessage?: string | null
   emailLogoUrl?: string | null
   emailFooter?: string | null
+  /** Election brand-logo override; resolved against the system logo at send time. */
+  brandLogoUrl?: string | null
   /** ISO string for the election close date, used in invite callout + reminder pill */
   endsAt?: string | null
   /** Days remaining for reminder-early pill (e.g. 3) */
@@ -176,16 +180,32 @@ function emailWrapper(content: string): string {
 <tr><td align="center">
 <table role="presentation" cellpadding="0" cellspacing="0" width="560" style="max-width:560px;width:100%;background:${C.surface};border-radius:12px;overflow:hidden;border:1px solid ${C.line};">
 ${content}
+${poweredByRow()}
 </table>
 </td></tr>
 </table>
 </body></html>`
 }
 
-function brandRow(): string {
-  const logoSrc = absolutizeUrl("/email-logo.png")
+// Top-of-email brand logo, resolved via lib/brandingResolver (election brand
+// logo → system brand logo). Renders nothing when neither is set; the VoteHost
+// mark lives in the "Powered by" footer instead.
+function brandRow(branding: ResolvedBranding): string {
+  if (!branding.logoUrl) return ""
+  const logoSrc = escapeHtml(absolutizeUrl(branding.logoUrl))
   return `<tr><td style="padding:24px 32px 0;">
-  <img src="${logoSrc}" alt="${BRAND_NAME}" height="28" style="display:block;height:28px;width:auto;border:0;outline:none;text-decoration:none;" />
+  <img src="${logoSrc}" alt="${escapeHtml(branding.orgName)}" height="56" style="display:block;height:56px;width:auto;max-width:100%;border:0;outline:none;text-decoration:none;" />
+</td></tr>`
+}
+
+// Bottom row on every email: VoteHost mark at half its former header size.
+function poweredByRow(): string {
+  const markSrc = absolutizeUrl("/email-mark.png")
+  return `<tr><td style="padding:0 32px 24px;">
+  <table role="presentation" cellpadding="0" cellspacing="0"><tr>
+    <td style="vertical-align:middle;padding-right:6px;"><img src="${markSrc}" alt="" width="14" height="14" style="display:block;width:14px;height:14px;border:0;outline:none;text-decoration:none;" /></td>
+    <td style="vertical-align:middle;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:11.5px;color:${C.muted};">Powered by ${BRAND_NAME}</td>
+  </tr></table>
 </td></tr>`
 }
 
@@ -206,7 +226,7 @@ function logoRow(url?: string | null): string {
     : ""
 }
 
-function buildInviteHtml(p: Payload, tz: string): string {
+function buildInviteHtml(p: Payload, tz: string, branding: ResolvedBranding): string {
   const title = escapeHtml(p.electionTitle)
   const name = escapeHtml(p.voterName)
   const link = escapeHtml(p.magicLink)
@@ -227,14 +247,12 @@ function buildInviteHtml(p: Payload, tz: string): string {
     : ""
 
   return emailWrapper(`
-    ${brandRow()}
+    ${brandRow(branding)}
     ${logoRow(p.emailLogoUrl)}
     <tr><td style="padding:24px 32px 14px;">
-      <h1 style="margin:0 0 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">You're invited to vote</h1>
-      <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">Hi ${name},</p>
-      <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
-        <strong style="color:${C.ink};">${BRAND_NAME}</strong> is holding an election: <strong style="color:${C.ink};">${title}</strong>.
-      </p>
+      <h1 style="margin:0 0 4px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">You're invited to vote</h1>
+      <p style="margin:0 0 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:16px;font-weight:500;color:${C.inkSoft};line-height:1.4;">${title}</p>
+      <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">Hi ${name},</p>
     </td></tr>
     ${customMsg}
     ${closingCallout}
@@ -249,7 +267,7 @@ function buildInviteHtml(p: Payload, tz: string): string {
   `)
 }
 
-function buildReminderEarlyHtml(p: Payload, tz: string): string {
+function buildReminderEarlyHtml(p: Payload, tz: string, branding: ResolvedBranding): string {
   const title = escapeHtml(p.electionTitle)
   const name = escapeHtml(p.voterName)
   const link = escapeHtml(p.magicLink)
@@ -283,7 +301,7 @@ function buildReminderEarlyHtml(p: Payload, tz: string): string {
     : ""
 
   return emailWrapper(`
-    ${brandRow()}
+    ${brandRow(branding)}
     ${logoRow(p.emailLogoUrl)}
     <tr><td style="padding:24px 32px 14px;">
       <div style="display:inline-block;background:${C.warnSoft};color:${C.warnText};padding:5px 12px;border-radius:99px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;font-weight:500;margin-bottom:16px;">
@@ -310,14 +328,14 @@ function buildReminderEarlyHtml(p: Payload, tz: string): string {
   `)
 }
 
-function buildReminderFinalHtml(p: Payload, tz: string): string {
+function buildReminderFinalHtml(p: Payload, tz: string, branding: ResolvedBranding): string {
   const title = escapeHtml(p.electionTitle)
   const name = escapeHtml(p.voterName)
   const link = escapeHtml(p.magicLink)
   const closeStr = p.endsAt ? formatDateInTz(p.endsAt, tz) : null
 
   return emailWrapper(`
-    ${brandRow()}
+    ${brandRow(branding)}
     ${logoRow(p.emailLogoUrl)}
     <tr><td style="padding:24px 32px 14px;">
       <div style="display:inline-block;background:${C.dangerSoft};color:${C.danger};padding:5px 12px;border-radius:99px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;font-weight:500;margin-bottom:16px;">
@@ -347,7 +365,7 @@ function buildReminderFinalHtml(p: Payload, tz: string): string {
   `)
 }
 
-function buildResultsHtml(p: Payload, tz: string): string {
+function buildResultsHtml(p: Payload, tz: string, branding: ResolvedBranding): string {
   const title = escapeHtml(p.electionTitle)
   const closeStr = p.endsAt ? formatDateInTz(p.endsAt, tz) : null
   const r = p.results
@@ -396,7 +414,7 @@ function buildResultsHtml(p: Payload, tz: string): string {
   }).join("")
 
   return emailWrapper(`
-    ${brandRow()}
+    ${brandRow(branding)}
     ${logoRow(p.emailLogoUrl)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">The results are in</h1>
@@ -413,11 +431,11 @@ function buildResultsHtml(p: Payload, tz: string): string {
   `)
 }
 
-function buildHtml(payload: Payload, mode: EmailMode, tz: string): string {
-  if (mode === "reminder-early") return buildReminderEarlyHtml(payload, tz)
-  if (mode === "reminder-final") return buildReminderFinalHtml(payload, tz)
-  if (mode === "results") return buildResultsHtml(payload, tz)
-  return buildInviteHtml(payload, tz)
+function buildHtml(payload: Payload, mode: EmailMode, tz: string, branding: ResolvedBranding): string {
+  if (mode === "reminder-early") return buildReminderEarlyHtml(payload, tz, branding)
+  if (mode === "reminder-final") return buildReminderFinalHtml(payload, tz, branding)
+  if (mode === "results") return buildResultsHtml(payload, tz, branding)
+  return buildInviteHtml(payload, tz, branding)
 }
 
 export type SendClassification = "ok" | "quota" | "transient" | "permanent"
@@ -478,7 +496,7 @@ async function maybeDryRun(provider: "smtp" | "resend"): Promise<SendResult | nu
   return { error: null, classification: "ok", responseCode: null, responseText: null, provider }
 }
 
-async function sendViaResend(config: ResendConfig, payload: Payload, mode: EmailMode, tz: string): Promise<SendResult> {
+async function sendViaResend(config: ResendConfig, payload: Payload, mode: EmailMode, tz: string, branding: ResolvedBranding): Promise<SendResult> {
   const dry = await maybeDryRun("resend")
   if (dry) return dry
   const tags: Array<{ name: string; value: string }> = []
@@ -490,7 +508,7 @@ async function sendViaResend(config: ResendConfig, payload: Payload, mode: Email
       from: `${config.fromName} <${config.fromAddress}>`,
       to: payload.voterEmail,
       subject: buildSubject(mode, payload.emailSubject, payload.electionTitle),
-      html: buildHtml(payload, mode, tz),
+      html: buildHtml(payload, mode, tz, branding),
       ...(tags.length > 0 ? { tags } : {}),
     })
     if (error) {
@@ -528,7 +546,7 @@ function makeSmtpTransport(config: { host: string; port: number; secure: boolean
   })
 }
 
-async function sendViaSmtp(config: SmtpConfig, payload: Payload, mode: EmailMode, tz: string): Promise<SendResult> {
+async function sendViaSmtp(config: SmtpConfig, payload: Payload, mode: EmailMode, tz: string, branding: ResolvedBranding): Promise<SendResult> {
   const dry = await maybeDryRun("smtp")
   if (dry) return dry
   try {
@@ -540,7 +558,7 @@ async function sendViaSmtp(config: SmtpConfig, payload: Payload, mode: EmailMode
       from: `${config.fromName} <${config.fromAddress}>`,
       to: payload.voterEmail,
       subject: buildSubject(mode, payload.emailSubject, payload.electionTitle),
-      html: buildHtml(payload, mode, tz),
+      html: buildHtml(payload, mode, tz, branding),
       headers,
     })
     return { error: null, classification: "ok", responseCode: null, responseText: null, provider: "smtp" }
@@ -558,9 +576,13 @@ async function sendViaSmtp(config: SmtpConfig, payload: Payload, mode: EmailMode
 }
 
 export async function sendBallotInvitation(payload: Payload, mode: EmailMode = "invite"): Promise<SendResult> {
-  const [config, tz] = await Promise.all([getAllEmailConfig(), getDisplayTimeZone()])
-  if (config.provider === "smtp") return sendViaSmtp(config, payload, mode, tz)
-  return sendViaResend(config, payload, mode, tz)
+  const [config, tz, branding] = await Promise.all([
+    getAllEmailConfig(),
+    getDisplayTimeZone(),
+    getResolvedBranding(payload.brandLogoUrl),
+  ])
+  if (config.provider === "smtp") return sendViaSmtp(config, payload, mode, tz, branding)
+  return sendViaResend(config, payload, mode, tz, branding)
 }
 
 export type AdminInvitePayload = {
@@ -568,11 +590,11 @@ export type AdminInvitePayload = {
   setupLink: string
 }
 
-function buildAdminInviteHtml(p: AdminInvitePayload): string {
+function buildAdminInviteHtml(p: AdminInvitePayload, branding: ResolvedBranding): string {
   const email = escapeHtml(p.recipientEmail)
   const link = escapeHtml(p.setupLink)
   return emailWrapper(`
-    ${brandRow()}
+    ${brandRow(branding)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">You've been added to ${BRAND_NAME}</h1>
       <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
@@ -597,12 +619,12 @@ function buildAdminInviteHtml(p: AdminInvitePayload): string {
   `)
 }
 
-function buildPasswordResetLinkHtml(recipientEmail: string, resetLink: string, expiresAt: Date, tz: string): string {
+function buildPasswordResetLinkHtml(recipientEmail: string, resetLink: string, expiresAt: Date, tz: string, branding: ResolvedBranding): string {
   const email = escapeHtml(recipientEmail)
   const link = escapeHtml(resetLink)
   const expiry = expiresAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz, timeZoneName: "short" })
   return emailWrapper(`
-    ${brandRow()}
+    ${brandRow(branding)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">Reset your password</h1>
       <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
@@ -627,11 +649,11 @@ function buildPasswordResetLinkHtml(recipientEmail: string, resetLink: string, e
   `)
 }
 
-function buildPasswordChangedNoticeHtml(recipientEmail: string, changedAt: Date, tz: string): string {
+function buildPasswordChangedNoticeHtml(recipientEmail: string, changedAt: Date, tz: string, branding: ResolvedBranding): string {
   const email = escapeHtml(recipientEmail)
   const when = formatDateInTz(changedAt, tz)
   return emailWrapper(`
-    ${brandRow()}
+    ${brandRow(branding)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">Your password was changed</h1>
       <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
@@ -644,13 +666,13 @@ function buildPasswordChangedNoticeHtml(recipientEmail: string, changedAt: Date,
   `)
 }
 
-function buildPasswordResetActivityHtml(event: "requested" | "completed", requesterEmail: string, occurredAt: Date, tz: string): string {
+function buildPasswordResetActivityHtml(event: "requested" | "completed", requesterEmail: string, occurredAt: Date, tz: string, branding: ResolvedBranding): string {
   const email = escapeHtml(requesterEmail)
   const when = formatDateInTz(occurredAt, tz)
   const verb = event === "requested" ? "requested" : "completed"
   const usersUrl = escapeHtml(absolutizeUrl("/users"))
   return emailWrapper(`
-    ${brandRow()}
+    ${brandRow(branding)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">Password reset ${verb}</h1>
       <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
@@ -697,12 +719,13 @@ async function sendRawEmail(
 }
 
 export async function sendAdminInvite(payload: AdminInvitePayload): Promise<{ error: string | null }> {
+  const branding = await getResolvedBranding()
   const config = await getAllEmailConfig()
   return sendRawEmail(
     config,
     payload.recipientEmail,
     `You've been added to ${BRAND_NAME} — set up your account`,
-    buildAdminInviteHtml(payload),
+    buildAdminInviteHtml(payload, branding),
   )
 }
 
@@ -711,12 +734,13 @@ export async function sendPasswordResetLink(payload: {
   resetLink: string
   expiresAt: Date
 }): Promise<{ error: string | null }> {
+  const branding = await getResolvedBranding()
   const [config, tz] = await Promise.all([getAllEmailConfig(), getDisplayTimeZone()])
   return sendRawEmail(
     config,
     payload.recipientEmail,
     `Reset your ${BRAND_NAME} password`,
-    buildPasswordResetLinkHtml(payload.recipientEmail, payload.resetLink, payload.expiresAt, tz),
+    buildPasswordResetLinkHtml(payload.recipientEmail, payload.resetLink, payload.expiresAt, tz, branding),
   )
 }
 
@@ -724,12 +748,13 @@ export async function sendPasswordChangedNotice(payload: {
   recipientEmail: string
   changedAt: Date
 }): Promise<void> {
+  const branding = await getResolvedBranding()
   const [config, tz] = await Promise.all([getAllEmailConfig(), getDisplayTimeZone()])
   const result = await sendRawEmail(
     config,
     payload.recipientEmail,
     `Your ${BRAND_NAME} password was changed`,
-    buildPasswordChangedNoticeHtml(payload.recipientEmail, payload.changedAt, tz),
+    buildPasswordChangedNoticeHtml(payload.recipientEmail, payload.changedAt, tz, branding),
   )
   if (result.error) console.error("[sendPasswordChangedNotice] failed:", result.error)
 }
@@ -739,6 +764,7 @@ export async function sendPasswordResetActivityToAdmins(payload: {
   requesterEmail: string
   occurredAt: Date
 }): Promise<void> {
+  const branding = await getResolvedBranding()
   const [config, tz, admins] = await Promise.all([
     getAllEmailConfig(),
     getDisplayTimeZone(),
@@ -746,7 +772,7 @@ export async function sendPasswordResetActivityToAdmins(payload: {
   ])
   if (admins.length === 0) return
   const subject = `Password reset ${payload.event} — ${BRAND_NAME}`
-  const html = buildPasswordResetActivityHtml(payload.event, payload.requesterEmail, payload.occurredAt, tz)
+  const html = buildPasswordResetActivityHtml(payload.event, payload.requesterEmail, payload.occurredAt, tz, branding)
   const results = await Promise.allSettled(admins.map((a) => sendRawEmail(config, a.email, subject, html)))
   let failed = 0
   results.forEach((r) => { if (r.status === "rejected" || r.value.error !== null) failed++ })
@@ -754,14 +780,14 @@ export async function sendPasswordResetActivityToAdmins(payload: {
 }
 
 type BallotResetVoter = { name: string; email: string; magicLink: string }
-type BallotResetElection = { title: string; emailLogoUrl: string | null; emailFooter: string | null }
+type BallotResetElection = { title: string; emailLogoUrl: string | null; emailFooter: string | null; brandLogoUrl?: string | null }
 
-function buildBallotResetHtml(voter: BallotResetVoter, election: BallotResetElection): string {
+function buildBallotResetHtml(voter: BallotResetVoter, election: BallotResetElection, branding: ResolvedBranding): string {
   const name = escapeHtml(voter.name)
   const title = escapeHtml(election.title)
   const link = escapeHtml(voter.magicLink)
   return emailWrapper(`
-    ${brandRow()}
+    ${brandRow(branding)}
     ${logoRow(election.emailLogoUrl)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">Please recast your vote</h1>
@@ -778,13 +804,13 @@ function buildBallotResetHtml(voter: BallotResetVoter, election: BallotResetElec
   `)
 }
 
-function buildBallotResetAdminHtml(electionTitle: string, organizerEmail: string, voterCount: number, reason: string): string {
+function buildBallotResetAdminHtml(electionTitle: string, organizerEmail: string, voterCount: number, reason: string, branding: ResolvedBranding): string {
   const title = escapeHtml(electionTitle)
   const organizer = escapeHtml(organizerEmail)
   const reasonHtml = escapeHtml(reason)
   const resultsUrl = escapeHtml(absolutizeUrl("/elections"))
   return emailWrapper(`
-    ${brandRow()}
+    ${brandRow(branding)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">Ballot reset</h1>
       <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
@@ -810,11 +836,12 @@ function buildBallotResetAdminHtml(electionTitle: string, organizerEmail: string
 }
 
 export async function sendBallotResetNotices(voters: BallotResetVoter[], election: BallotResetElection): Promise<void> {
+  const branding = await getResolvedBranding(election.brandLogoUrl)
   if (voters.length === 0) return
   const config = await getAllEmailConfig()
   const subject = `Important — please recast your vote for ${election.title}`
   const results = await Promise.allSettled(
-    voters.map((v) => sendRawEmail(config, v.email, subject, buildBallotResetHtml(v, election)))
+    voters.map((v) => sendRawEmail(config, v.email, subject, buildBallotResetHtml(v, election, branding)))
   )
   let sent = 0
   let failed = 0
@@ -834,11 +861,12 @@ export async function sendBallotResetNotices(voters: BallotResetVoter[], electio
 }
 
 export async function sendBallotResetAdminNotice(electionTitle: string, organizerEmail: string, voterCount: number, reason: string): Promise<void> {
+  const branding = await getResolvedBranding()
   const config = await getAllEmailConfig()
   const admins = await db.adminUser.findMany({ where: { role: "ADMIN" }, select: { email: true } })
   if (admins.length === 0) return
   const subject = `Ballot reset — ${electionTitle}`
-  const html = buildBallotResetAdminHtml(electionTitle, organizerEmail, voterCount, reason)
+  const html = buildBallotResetAdminHtml(electionTitle, organizerEmail, voterCount, reason, branding)
   const results = await Promise.allSettled(admins.map((a) => sendRawEmail(config, a.email, subject, html)))
   let sent = 0
   let failed = 0
@@ -861,7 +889,7 @@ export async function sendBallotResetAdminNotice(electionTitle: string, organize
 
 type StaffElection = { id: string; title: string; endsAt?: Date | null; startsAt?: Date | null; autoActivate?: boolean }
 
-function buildClosingSoonStaffHtml(election: StaffElection, votedCount: number, totalVoters: number, tz: string): string {
+function buildClosingSoonStaffHtml(election: StaffElection, votedCount: number, totalVoters: number, tz: string, branding: ResolvedBranding): string {
   const title = escapeHtml(election.title)
   const closeStr = election.endsAt ? escapeHtml(formatDateInTz(election.endsAt.toISOString(), tz)) : ""
   const dashUrl = escapeHtml(absolutizeUrl("/dashboard"))
@@ -869,7 +897,7 @@ function buildClosingSoonStaffHtml(election: StaffElection, votedCount: number, 
     ? `<strong style="color:${C.ink};">${votedCount}</strong> of <strong style="color:${C.ink};">${totalVoters}</strong> voters have cast a ballot so far.`
     : `No voters have been added yet.`
   return emailWrapper(`
-    ${brandRow()}
+    ${brandRow(branding)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">Election closing in 24 hours</h1>
       <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
@@ -890,7 +918,7 @@ function buildClosingSoonStaffHtml(election: StaffElection, votedCount: number, 
   `)
 }
 
-function buildCompletedStaffHtml(election: StaffElection, votedCount: number, totalVoters: number): string {
+function buildCompletedStaffHtml(election: StaffElection, votedCount: number, totalVoters: number, branding: ResolvedBranding): string {
   const title = escapeHtml(election.title)
   const resultsUrl = escapeHtml(absolutizeUrl(`/elections/${election.id}/results`))
   const turnoutPct = totalVoters > 0 ? Math.round((votedCount / totalVoters) * 100) : 0
@@ -898,7 +926,7 @@ function buildCompletedStaffHtml(election: StaffElection, votedCount: number, to
     ? `<strong style="color:${C.ink};">${votedCount}</strong> of <strong style="color:${C.ink};">${totalVoters}</strong> voters cast a ballot (<strong style="color:${C.ink};">${turnoutPct}%</strong> turnout).`
     : `No voters were recorded for this election.`
   return emailWrapper(`
-    ${brandRow()}
+    ${brandRow(branding)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">Election closed</h1>
       <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
@@ -931,7 +959,7 @@ function formatStartCountdown(startsAt: Date | null | undefined): string {
   return hours === 1 ? "in about an hour" : `in about ${hours} hours`
 }
 
-function buildDraftReminderStaffHtml(election: StaffElection, tz: string, phrase: string): string {
+function buildDraftReminderStaffHtml(election: StaffElection, tz: string, phrase: string, branding: ResolvedBranding): string {
   const title = escapeHtml(election.title)
   const startStr = election.startsAt ? escapeHtml(formatDateInTz(election.startsAt.toISOString(), tz)) : ""
   const editUrl = escapeHtml(absolutizeUrl(`/elections/${election.id}`))
@@ -946,7 +974,7 @@ function buildDraftReminderStaffHtml(election: StaffElection, tz: string, phrase
     : `<strong style="color:${C.ink};">${title}</strong> is scheduled to start ${startStr ? `on ${startStr}` : "soon"}, but it is still in <strong style="color:${C.ink};">DRAFT</strong>.
         Voters will not receive invitations until you publish it.`
   return emailWrapper(`
-    ${brandRow()}
+    ${brandRow(branding)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">${heading}</h1>
       <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
@@ -1002,9 +1030,10 @@ export async function sendElectionClosingSoonStaffNotice(
   votedCount: number,
   totalVoters: number,
 ): Promise<void> {
+  const branding = await getResolvedBranding()
   const tz = await getDisplayTimeZone()
   const subject = `Closing in 24h — ${election.title}`
-  const html = buildClosingSoonStaffHtml(election, votedCount, totalVoters, tz)
+  const html = buildClosingSoonStaffHtml(election, votedCount, totalVoters, tz, branding)
   await sendStaffBlast("sendElectionClosingSoonStaffNotice", election.title, recipients, subject, html)
 }
 
@@ -1014,12 +1043,13 @@ export async function sendElectionCompletedStaffNotice(
   votedCount: number,
   totalVoters: number,
 ): Promise<void> {
+  const branding = await getResolvedBranding()
   const subject = `Election closed — ${election.title}`
-  const html = buildCompletedStaffHtml(election, votedCount, totalVoters)
+  const html = buildCompletedStaffHtml(election, votedCount, totalVoters, branding)
   await sendStaffBlast("sendElectionCompletedStaffNotice", election.title, recipients, subject, html)
 }
 
-function buildPendingReviewStaffHtml(election: StaffElection, votedCount: number, totalVoters: number): string {
+function buildPendingReviewStaffHtml(election: StaffElection, votedCount: number, totalVoters: number, branding: ResolvedBranding): string {
   const title = escapeHtml(election.title)
   const reviewUrl = escapeHtml(absolutizeUrl(`/elections/${election.id}/review`))
   const turnoutPct = totalVoters > 0 ? Math.round((votedCount / totalVoters) * 100) : 0
@@ -1027,7 +1057,7 @@ function buildPendingReviewStaffHtml(election: StaffElection, votedCount: number
     ? `<strong style="color:${C.ink};">${votedCount}</strong> of <strong style="color:${C.ink};">${totalVoters}</strong> voters cast a ballot (<strong style="color:${C.ink};">${turnoutPct}%</strong> turnout).`
     : `No voters were recorded for this election.`
   return emailWrapper(`
-    ${brandRow()}
+    ${brandRow(branding)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">Write-in review needed</h1>
       <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
@@ -1056,16 +1086,17 @@ export async function sendElectionPendingReviewStaffNotice(
   votedCount: number,
   totalVoters: number,
 ): Promise<void> {
+  const branding = await getResolvedBranding()
   const subject = `Review needed — ${election.title}`
-  const html = buildPendingReviewStaffHtml(election, votedCount, totalVoters)
+  const html = buildPendingReviewStaffHtml(election, votedCount, totalVoters, branding)
   await sendStaffBlast("sendElectionPendingReviewStaffNotice", election.title, recipients, subject, html)
 }
 
-function buildElectionStartedStaffHtml(election: StaffElection): string {
+function buildElectionStartedStaffHtml(election: StaffElection, branding: ResolvedBranding): string {
   const title = escapeHtml(election.title)
   const resultsUrl = escapeHtml(absolutizeUrl(`/elections/${election.id}/results`))
   return emailWrapper(`
-    ${brandRow()}
+    ${brandRow(branding)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">Election is now live</h1>
       <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
@@ -1090,8 +1121,9 @@ export async function sendElectionStartedStaffNotice(
   election: StaffElection,
   recipients: Array<{ email: string }>,
 ): Promise<void> {
+  const branding = await getResolvedBranding()
   const subject = `Now live — ${election.title}`
-  const html = buildElectionStartedStaffHtml(election)
+  const html = buildElectionStartedStaffHtml(election, branding)
   await sendStaffBlast("sendElectionStartedStaffNotice", election.title, recipients, subject, html)
 }
 
@@ -1099,24 +1131,25 @@ export async function sendDraftReminderStaffNotice(
   election: StaffElection,
   recipients: Array<{ email: string }>,
 ): Promise<void> {
+  const branding = await getResolvedBranding()
   const tz = await getDisplayTimeZone()
   const autoActivate = election.autoActivate !== false
   const phrase = formatStartCountdown(election.startsAt)
   const subject = autoActivate
     ? `Heads up: "${election.title}" will auto-start ${phrase}`
     : `Reminder: publish "${election.title}" — starts ${phrase}`
-  const html = buildDraftReminderStaffHtml(election, tz, phrase)
+  const html = buildDraftReminderStaffHtml(election, tz, phrase, branding)
   await sendStaffBlast("sendDraftReminderStaffNotice", election.title, recipients, subject, html)
 }
 
-function buildFullTurnoutStaffHtml(election: StaffElection, voted: number, invited: number, tz: string): string {
+function buildFullTurnoutStaffHtml(election: StaffElection, voted: number, invited: number, tz: string, branding: ResolvedBranding): string {
   const title = escapeHtml(election.title)
   const electionUrl = escapeHtml(absolutizeUrl(`/elections/${election.id}`))
   const closeNote = election.endsAt
     ? `You can close it now to finalize results, or let it run until it closes on ${escapeHtml(formatDateInTz(election.endsAt.toISOString(), tz))}.`
     : `You can close it now to finalize results, or wait until you close it manually.`
   return emailWrapper(`
-    ${brandRow()}
+    ${brandRow(branding)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">All voters have cast their ballots</h1>
       <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
@@ -1138,6 +1171,11 @@ function buildFullTurnoutStaffHtml(election: StaffElection, voted: number, invit
   `)
 }
 
+async function electionBrandLogoUrl(electionId: string): Promise<string | null> {
+  const e = await db.election.findUnique({ where: { id: electionId }, select: { brandLogoUrl: true } })
+  return e?.brandLogoUrl ?? null
+}
+
 export type BallotReceiptPayload = {
   voterName: string
   voterEmail: string
@@ -1154,12 +1192,12 @@ interface BallotReceiptEmailParams {
   footerNote: string
 }
 
-function buildBallotReceiptEmailHtml(p: BallotReceiptPayload, opts: BallotReceiptEmailParams): string {
+function buildBallotReceiptEmailHtml(p: BallotReceiptPayload, opts: BallotReceiptEmailParams, branding: ResolvedBranding): string {
   const name = escapeHtml(p.voterName)
   const code = escapeHtml(p.receiptCode)
   const verifyUrl = escapeHtml(absolutizeUrl(`/verify/${p.electionId}`))
   return emailWrapper(`
-    ${brandRow()}
+    ${brandRow(branding)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">${escapeHtml(opts.heading)}</h1>
       <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">Hi ${name},</p>
@@ -1188,7 +1226,7 @@ function buildBallotReceiptEmailHtml(p: BallotReceiptPayload, opts: BallotReceip
   `)
 }
 
-function buildBallotReceiptHtml(p: BallotReceiptPayload): string {
+function buildBallotReceiptHtml(p: BallotReceiptPayload, branding: ResolvedBranding): string {
   const title = escapeHtml(p.electionTitle)
   const replaceable = p.allowBallotReplacement ?? false
   return buildBallotReceiptEmailHtml(p, {
@@ -1201,20 +1239,21 @@ function buildBallotReceiptHtml(p: BallotReceiptPayload): string {
           And until the election closes, anyone who has this code plus any valid voting link for this election can replace your ballot — you'll be notified by email if that happens.`
       : `This code contains no information about your choices, and the public verification page only confirms that a ballot with this code was recorded — never what it says.
           Treat it like a password: if the election's audit file is published after the close, your code identifies which ballot is yours, revealing your choices.`,
-  })
+  }, branding)
 }
 
 export async function sendBallotReceipt(payload: BallotReceiptPayload): Promise<{ error: string | null }> {
+  const branding = await getResolvedBranding(await electionBrandLogoUrl(payload.electionId))
   const config = await getAllEmailConfig()
   return sendRawEmail(
     config,
     payload.voterEmail,
     `Your ballot receipt — ${payload.electionTitle}`,
-    buildBallotReceiptHtml(payload),
+    buildBallotReceiptHtml(payload, branding),
   )
 }
 
-function buildBallotReplacedNoticeHtml(p: BallotReceiptPayload): string {
+function buildBallotReplacedNoticeHtml(p: BallotReceiptPayload, branding: ResolvedBranding): string {
   const title = escapeHtml(p.electionTitle)
   return buildBallotReceiptEmailHtml(p, {
     heading: "Your ballot has been replaced",
@@ -1222,16 +1261,17 @@ function buildBallotReplacedNoticeHtml(p: BallotReceiptPayload): string {
     codeLabel: "New receipt code",
     footerNote: `If you did not do this, contact your election organizer immediately.
           Keep this email private — this new code, like the old one, identifies your ballot in the audit file if it is published, and can be used with any valid voting link to replace your ballot again until the election closes.`,
-  })
+  }, branding)
 }
 
 export async function sendBallotReplacedNotice(payload: BallotReceiptPayload): Promise<{ error: string | null }> {
+  const branding = await getResolvedBranding(await electionBrandLogoUrl(payload.electionId))
   const config = await getAllEmailConfig()
   return sendRawEmail(
     config,
     payload.voterEmail,
     `Your ballot has been replaced — ${payload.electionTitle}`,
-    buildBallotReplacedNoticeHtml(payload),
+    buildBallotReplacedNoticeHtml(payload, branding),
   )
 }
 
@@ -1241,9 +1281,10 @@ export async function sendFullTurnoutStaffNotice(
   voted: number,
   invited: number,
 ): Promise<void> {
+  const branding = await getResolvedBranding()
   const tz = await getDisplayTimeZone()
   const subject = `All voters have voted — ${election.title}`
-  const html = buildFullTurnoutStaffHtml(election, voted, invited, tz)
+  const html = buildFullTurnoutStaffHtml(election, voted, invited, tz, branding)
   await sendStaffBlast("sendFullTurnoutStaffNotice", election.title, recipients, subject, html)
 }
 
@@ -1251,6 +1292,7 @@ function buildAutoActivateFailedStaffHtml(
   election: StaffElection,
   reason: "no_ballot" | "no_voters" | "past_endsAt",
   tz: string,
+  branding: ResolvedBranding,
 ): string {
   const title = escapeHtml(election.title)
   const editUrl = escapeHtml(absolutizeUrl(`/elections/${election.id}`))
@@ -1263,7 +1305,7 @@ function buildAutoActivateFailedStaffHtml(
   }
   const startStr = election.startsAt ? escapeHtml(formatDateInTz(election.startsAt.toISOString(), tz)) : "its scheduled start time"
   return emailWrapper(`
-    ${brandRow()}
+    ${brandRow(branding)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">Election failed to auto-start</h1>
       <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
@@ -1291,9 +1333,10 @@ export async function sendAutoActivateFailedStaffNotice(
   recipients: Array<{ email: string }>,
   reason: "no_ballot" | "no_voters" | "past_endsAt",
 ): Promise<void> {
+  const branding = await getResolvedBranding()
   const tz = await getDisplayTimeZone()
   const subject = `Action required: "${election.title}" failed to auto-start`
-  const html = buildAutoActivateFailedStaffHtml(election, reason, tz)
+  const html = buildAutoActivateFailedStaffHtml(election, reason, tz, branding)
   await sendStaffBlast("sendAutoActivateFailedStaffNotice", election.title, recipients, subject, html)
 }
 
@@ -1301,11 +1344,11 @@ export async function sendAutoActivateFailedStaffNotice(
 
 type ActivationCancelledVoter = { name: string; email: string }
 
-function buildActivationCancelledVoterHtml(voter: ActivationCancelledVoter, electionTitle: string): string {
+function buildActivationCancelledVoterHtml(voter: ActivationCancelledVoter, electionTitle: string, branding: ResolvedBranding): string {
   const name = escapeHtml(voter.name)
   const title = escapeHtml(electionTitle)
   return emailWrapper(`
-    ${brandRow()}
+    ${brandRow(branding)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">Voting postponed</h1>
       <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">Hi ${name},</p>
@@ -1323,12 +1366,12 @@ function buildActivationCancelledVoterHtml(voter: ActivationCancelledVoter, elec
   `)
 }
 
-function buildActivationCancelledAdminHtml(electionTitle: string, organizerEmail: string, notifiedCount: number): string {
+function buildActivationCancelledAdminHtml(electionTitle: string, organizerEmail: string, notifiedCount: number, branding: ResolvedBranding): string {
   const title = escapeHtml(electionTitle)
   const organizer = escapeHtml(organizerEmail)
   const electionsUrl = escapeHtml(absolutizeUrl("/elections"))
   return emailWrapper(`
-    ${brandRow()}
+    ${brandRow(branding)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">Activation cancelled</h1>
       <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
@@ -1352,12 +1395,17 @@ function buildActivationCancelledAdminHtml(electionTitle: string, organizerEmail
   `)
 }
 
-export async function sendActivationCancelledVoterNotices(voters: ActivationCancelledVoter[], electionTitle: string): Promise<void> {
+export async function sendActivationCancelledVoterNotices(
+  voters: ActivationCancelledVoter[],
+  electionTitle: string,
+  brandLogoUrl?: string | null,
+): Promise<void> {
+  const branding = await getResolvedBranding(brandLogoUrl)
   if (voters.length === 0) return
   const config = await getAllEmailConfig()
   const subject = `Voting postponed — ${electionTitle}`
   const results = await Promise.allSettled(
-    voters.map((v) => sendRawEmail(config, v.email, subject, buildActivationCancelledVoterHtml(v, electionTitle)))
+    voters.map((v) => sendRawEmail(config, v.email, subject, buildActivationCancelledVoterHtml(v, electionTitle, branding)))
   )
   let sent = 0
   let failed = 0
@@ -1377,11 +1425,12 @@ export async function sendActivationCancelledVoterNotices(voters: ActivationCanc
 }
 
 export async function sendActivationCancelledAdminNotice(electionTitle: string, organizerEmail: string, notifiedCount: number): Promise<void> {
+  const branding = await getResolvedBranding()
   const config = await getAllEmailConfig()
   const admins = await db.adminUser.findMany({ where: { role: "ADMIN" }, select: { email: true } })
   if (admins.length === 0) return
   const subject = `Activation cancelled — ${electionTitle}`
-  const html = buildActivationCancelledAdminHtml(electionTitle, organizerEmail, notifiedCount)
+  const html = buildActivationCancelledAdminHtml(electionTitle, organizerEmail, notifiedCount, branding)
   const results = await Promise.allSettled(admins.map((a) => sendRawEmail(config, a.email, subject, html)))
   let sent = 0
   let failed = 0
@@ -1410,6 +1459,7 @@ function buildElectionExtendedVoterHtml(
   newEndsAt: string,
   magicLink: string,
   tz: string,
+  branding: ResolvedBranding,
 ): string {
   const name = escapeHtml(voter.name)
   const title = escapeHtml(election.title)
@@ -1423,7 +1473,7 @@ function buildElectionExtendedVoterHtml(
     </tr></table>
   </td></tr>`
   return emailWrapper(`
-    ${brandRow()}
+    ${brandRow(branding)}
     ${logoRow(election.emailLogoUrl)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">Voting deadline extended</h1>
@@ -1450,12 +1500,13 @@ function buildElectionExtendedStaffHtml(
   newEndsAt: Date,
   extendedByEmail: string,
   tz: string,
+  branding: ResolvedBranding,
 ): string {
   const title = escapeHtml(election.title)
   const by = escapeHtml(extendedByEmail)
   const dashUrl = escapeHtml(absolutizeUrl("/dashboard"))
   return emailWrapper(`
-    ${brandRow()}
+    ${brandRow(branding)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">Voting deadline extended</h1>
       <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
@@ -1493,7 +1544,7 @@ export async function sendElectionExtendedNoticeToUnvoted(
   const [election, tz] = await Promise.all([
     db.election.findUnique({
       where: { id: electionId },
-      select: { title: true, emailLogoUrl: true, emailFooter: true },
+      select: { title: true, emailLogoUrl: true, emailFooter: true, brandLogoUrl: true },
     }),
     getDisplayTimeZone(),
   ])
@@ -1506,6 +1557,7 @@ export async function sendElectionExtendedNoticeToUnvoted(
   if (voters.length === 0) return
 
   const config = await getAllEmailConfig()
+  const branding = await getResolvedBranding(election.brandLogoUrl)
   const baseUrl = process.env.NEXTAUTH_URL ?? "http://localhost:3000"
   const subject = `Voting deadline extended — ${election.title}`
   let sent = 0
@@ -1516,7 +1568,7 @@ export async function sendElectionExtendedNoticeToUnvoted(
       const { token, tokenHash } = generateVoterToken()
       await appendVoterToken(voter.id, tokenHash)
       const magicLink = `${baseUrl}/vote/${token}`
-      const html = buildElectionExtendedVoterHtml(voter, election, newEndsAt.toISOString(), magicLink, tz)
+      const html = buildElectionExtendedVoterHtml(voter, election, newEndsAt.toISOString(), magicLink, tz, branding)
       const result = await sendRawEmail(config, voter.email, subject, html)
       if (result.error) {
         console.error(`[sendElectionExtendedNoticeToUnvoted] send failed for ${voter.email}:`, result.error)
@@ -1539,22 +1591,24 @@ export async function sendElectionExtendedStaffNotice(
   newEndsAt: Date,
   extendedByEmail: string,
 ): Promise<void> {
+  const branding = await getResolvedBranding()
   const tz = await getDisplayTimeZone()
   const subject = `Voting deadline extended — ${election.title}`
-  const html = buildElectionExtendedStaffHtml(election, oldEndsAt, newEndsAt, extendedByEmail, tz)
+  const html = buildElectionExtendedStaffHtml(election, oldEndsAt, newEndsAt, extendedByEmail, tz, branding)
   await sendStaffBlast("sendElectionExtendedStaffNotice", election.title, recipients, subject, html)
 }
 
 // ─── Voter self-service link recovery ────────────────────────────────────────
 
 type RecoveryVoter = { name: string; email: string }
-type RecoveryElection = { title: string; endsAt: Date | null; emailLogoUrl?: string | null; emailFooter?: string | null }
+type RecoveryElection = { title: string; endsAt: Date | null; emailLogoUrl?: string | null; emailFooter?: string | null; brandLogoUrl?: string | null }
 
 function buildBallotRecoveryHtml(
   voter: RecoveryVoter,
   election: RecoveryElection,
   magicLink: string,
   tz: string,
+  branding: ResolvedBranding,
 ): string {
   const name = escapeHtml(voter.name)
   const title = escapeHtml(election.title)
@@ -1570,7 +1624,7 @@ function buildBallotRecoveryHtml(
       </td></tr>`
     : ""
   return emailWrapper(`
-    ${brandRow()}
+    ${brandRow(branding)}
     ${logoRow(election.emailLogoUrl)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">Your fresh ballot link</h1>
@@ -1606,9 +1660,13 @@ export async function sendBallotRecoveryLink({
   election: RecoveryElection
   magicLink: string
 }): Promise<void> {
-  const [config, tz] = await Promise.all([getAllEmailConfig(), getDisplayTimeZone()])
+  const [config, tz, branding] = await Promise.all([
+    getAllEmailConfig(),
+    getDisplayTimeZone(),
+    getResolvedBranding(election.brandLogoUrl),
+  ])
   const subject = `Your ballot link for ${election.title}`
-  const html = buildBallotRecoveryHtml(voter, election, magicLink, tz)
+  const html = buildBallotRecoveryHtml(voter, election, magicLink, tz, branding)
   const result = await sendRawEmail(config, voter.email, subject, html)
   if (result.error) {
     console.error(`[sendBallotRecoveryLink] send failed for ${voter.email}:`, result.error)

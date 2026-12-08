@@ -30,6 +30,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     emailSubject: election.emailSubject,
     emailMessage: election.emailMessage,
     emailLogoUrl: election.emailLogoUrl,
+    brandLogoUrl: election.brandLogoUrl,
     emailFooter: election.emailFooter,
     endsAt: election.endsAt?.toISOString(),
   })

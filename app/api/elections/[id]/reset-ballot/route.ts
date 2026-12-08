@@ -17,7 +17,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   const election = await db.election.findUnique({
     where: { id },
-    select: { id: true, title: true, status: true, firstVoteAt: true, emailLogoUrl: true, emailFooter: true },
+    select: { id: true, title: true, status: true, firstVoteAt: true, emailLogoUrl: true, emailFooter: true, brandLogoUrl: true },
   })
   if (!election) return NextResponse.json({ error: "Not found" }, { status: 404 })
   if (election.status === "COMPLETED") {

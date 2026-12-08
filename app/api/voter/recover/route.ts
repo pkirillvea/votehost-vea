@@ -45,6 +45,7 @@ export async function POST(req: Request) {
           title: true,
           endsAt: true,
           emailLogoUrl: true,
+          brandLogoUrl: true,
           emailFooter: true,
         },
       },

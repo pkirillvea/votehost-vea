@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic"
 
 import { redirect, notFound } from "next/navigation"
+import { getSystemBranding } from "@/lib/systemBranding"
 import { db } from "@/lib/db"
 import { requireRole } from "@/lib/auth"
 import ElectionForm from "@/components/admin/ElectionForm"
@@ -87,6 +88,7 @@ export default async function EditElectionPage({ params }: { params: Promise<{ i
       <h1 className="text-[26px] font-semibold mb-5">Settings</h1>
       <ElectionForm
         key={election.status}
+        systemBranding={await getSystemBranding()}
         electionId={election.id}
         closedAt={election.closedAt?.toISOString() ?? null}
         closedByEmail={closedByEmail}
