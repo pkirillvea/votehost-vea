@@ -7,6 +7,22 @@ import { requireRole } from "@/lib/auth"
 import { loadExportData, exportFilename } from "@/lib/exportData"
 import type { ExportData } from "@/lib/exportData"
 import { getDisplayTimeZone } from "@/lib/timezone"
+import { getResolvedBranding } from "@/lib/systemBranding"
+import { readFile } from "node:fs/promises"
+import { join } from "node:path"
+
+const UPLOADS_DIR = join(process.cwd(), "public", "uploads")
+const UPLOAD_NAME = /^[a-f0-9-]+\.(jpg|png)$/i
+
+// Brand logo for the PDF header, read from local uploads only (/api/files/<name>
+// or legacy /uploads/<name>). External URLs aren't fetched: the header falls back
+// to the VoteHost wordmark.
+async function loadLocalLogo(url: string | null): Promise<Buffer | null> {
+  if (!url) return null
+  const m = url.match(/^\/(?:api\/files|uploads)\/([^/?#]+)$/)
+  if (!m || !UPLOAD_NAME.test(m[1])) return null
+  return readFile(join(UPLOADS_DIR, m[1])).catch(() => null)
+}
 
 const ACCENT = "#3F66D9"
 const INK = "#1D2338"
@@ -70,7 +86,7 @@ function drawWinnerBadge(doc: PDFKit.PDFDocument, x: number, y: number, label = 
   doc.save().fontSize(8).fillColor(ACCENT).text(label, x, y + 1).restore()
 }
 
-function renderContent(doc: PDFKit.PDFDocument, data: ExportData, s: Spacing, tz: string): void {
+function renderContent(doc: PDFKit.PDFDocument, data: ExportData, s: Spacing, tz: string, brandLogo: Buffer | null): void {
   const { election, totalVoters, votedCount, turnoutPct, quorumType, quorumRequired, quorumMet, questions } = data
 
   const closeDate = (election.closedAt ?? election.endsAt ?? election.createdAt)
@@ -91,7 +107,15 @@ function renderContent(doc: PDFKit.PDFDocument, data: ExportData, s: Spacing, tz
   const textW = logoX - 50 - 12
 
   doc.save()
-  SVGtoPDF(doc, WORDMARK_SVG, logoX, headerY, { width: logoW, height: logoH })
+  if (brandLogo) {
+    try {
+      doc.image(brandLogo, logoX, headerY, { fit: [logoW, logoH], align: "right" })
+    } catch {
+      SVGtoPDF(doc, WORDMARK_SVG, logoX, headerY, { width: logoW, height: logoH })
+    }
+  } else {
+    SVGtoPDF(doc, WORDMARK_SVG, logoX, headerY, { width: logoW, height: logoH })
+  }
   doc.restore()
 
   doc.fontSize(22).fillColor(ACCENT).font("Helvetica-Bold")
@@ -264,13 +288,14 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   if (!data) return new Response("Not found or election not completed", { status: 404 })
 
   const { election, tallyHash } = data
+  const brandLogo = await loadLocalLogo((await getResolvedBranding(election.brandLogoUrl)).logoUrl)
   const generatedOn = new Date().toLocaleDateString("en-US", {
     month: "long", day: "numeric", year: "numeric", timeZone: tz,
   })
 
   // First pass — normal spacing
   const doc1 = makeDoc(election.title)
-  renderContent(doc1, data, NORMAL, tz)
+  renderContent(doc1, data, NORMAL, tz, brandLogo)
   const range1 = doc1.bufferedPageRange()
   const finalY1 = doc1.y
 
@@ -279,7 +304,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   // If barely overflowing onto a second page, re-render compact to try to fit on one
   if (range1.count === 2 && finalY1 < 200) {
     const doc2 = makeDoc(election.title)
-    renderContent(doc2, data, COMPACT, tz)
+    renderContent(doc2, data, COMPACT, tz, brandLogo)
     const range2 = doc2.bufferedPageRange()
     chosen = range2.count === 1 ? doc2 : doc1
   } else {
