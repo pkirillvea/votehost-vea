@@ -49,6 +49,8 @@ model Election {
   brandLogoDeleteUrl String?
 
   firstReminderDays  Int?
+  // Last manual "Send reminder now"; claimed atomically to enforce the 4h limit.
+  lastManualReminderAt DateTime?
   resultsEmailSentAt DateTime?
   imagesPurgedAt     DateTime?
 
@@ -95,6 +97,7 @@ model Election {
 
   questions     Question[]
   voters        Voter[]
+  manualReminders ManualReminder[]
   votes         Vote[]
   receipts      BallotReceipt[]
   activityLogs  ActivityLog[]
@@ -303,4 +306,24 @@ model ActivityLog {
   @@index([electionId, createdAt(sort: Desc)])
   @@index([actorId, createdAt(sort: Desc)])
   @@index([createdAt(sort: Desc)])
+}
+
+// Admin-triggered reminder sends (early-reminder template, invited voters who
+// haven't voted). Never touches Voter.firstReminderSentAt/secondReminderSentAt,
+// so the scheduled reminders are unaffected. Progress is written per voter.
+model ManualReminder {
+  id             String    @id @default(cuid())
+  electionId     String
+  sentById       String?
+  sentByEmail    String
+  startedAt      DateTime  @default(now())
+  finishedAt     DateTime?
+  recipientCount Int
+  sentCount      Int       @default(0)
+  failedCount    Int       @default(0)
+  stopReason     String?
+
+  election Election @relation(fields: [electionId], references: [id], onDelete: Cascade)
+
+  @@index([electionId, startedAt])
 }

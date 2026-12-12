@@ -1,19 +1,17 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import {
-  sendBallotInvitation,
   sendElectionClosingSoonStaffNotice,
   sendElectionCompletedStaffNotice,
   sendDraftReminderStaffNotice,
   sendFullTurnoutStaffNotice,
   isEmailConfigured,
 } from "@/lib/email"
-import { recordVoterSendResult } from "@/lib/recordVoterSendResult"
+import { sendReminderToVoter } from "@/lib/reminderSend"
 import { getStaffRecipients, getViewerPlusRecipients } from "@/lib/staffRecipients"
 import { purgeElectionImages } from "@/lib/imageRetention"
 import { autoCompleteElections } from "@/lib/autoCompleteElections"
 import { autoActivateElections } from "@/lib/autoActivateElections"
-import { generateVoterToken, appendVoterToken } from "@/lib/voterToken"
 import { recordActivity } from "@/lib/recordActivity"
 import { verifySmtp, verifyResend, emailConfigFingerprint, persistVerifyResult } from "@/lib/emailVerify"
 
@@ -115,31 +113,12 @@ export async function POST(req: Request) {
     let electionFailed = 0
 
     for (const voter of eligible) {
-      const { token, tokenHash } = generateVoterToken()
-      await appendVoterToken(voter.id, tokenHash)
-
-      const result = await sendBallotInvitation(
-        {
-          voterName: voter.name,
-          voterEmail: voter.email,
-          electionTitle: election.title,
-          magicLink: `${baseUrl}/vote/${token}`,
-          emailSubject: election.emailSubject,
-          emailMessage: election.emailMessage,
-          emailLogoUrl: election.emailLogoUrl,
-          brandLogoUrl: election.brandLogoUrl,
-          emailFooter: election.emailFooter,
-          endsAt: election.endsAt!.toISOString(),
-          daysLeft,
-          totalVoters,
-          votedCount,
-          voterId: voter.id,
-          electionId: election.id,
-        },
-        mode
+      const result = await sendReminderToVoter(
+        voter,
+        { ...election, endsAt: election.endsAt! },
+        mode,
+        { baseUrl, daysLeft, totalVoters, votedCount },
       )
-
-      await recordVoterSendResult(voter.id, result).catch(() => {})
 
       if (result.error) {
         errors.push(`${voter.email}: ${result.error}`)
