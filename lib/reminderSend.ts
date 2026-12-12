@@ -12,12 +12,12 @@ export type ReminderElection = {
   emailLogoUrl: string | null
   brandLogoUrl: string | null
   emailFooter: string | null
-  endsAt: Date
+  endsAt: Date | null
 }
 
 export type ReminderContext = {
   baseUrl: string
-  daysLeft: number
+  daysLeft: number | null
   totalVoters: number
   votedCount: number
 }
@@ -48,7 +48,7 @@ export async function sendReminderToVoter(
       emailLogoUrl: election.emailLogoUrl,
       brandLogoUrl: election.brandLogoUrl,
       emailFooter: election.emailFooter,
-      endsAt: election.endsAt.toISOString(),
+      endsAt: election.endsAt?.toISOString() ?? null,
       daysLeft: ctx.daysLeft,
       totalVoters: ctx.totalVoters,
       votedCount: ctx.votedCount,

@@ -187,7 +187,8 @@ function getDetail(log: LogEntry): string | null {
   }
   if ((action === "election.auto_invite_batch" ||
        action === "election.first_reminder_batch" ||
-       action === "election.final_reminder_batch") && meta) {
+       action === "election.final_reminder_batch" ||
+       action === "election.manual_reminder") && meta) {
     const parts = [`${n(meta.sent)} sent`]
     if (n(meta.failed) > 0) parts.push(`${n(meta.failed)} failed`)
     if (typeof meta.eligibleCount === "number" && meta.eligibleCount !== meta.sent) {

@@ -27,6 +27,7 @@ export type ActivityAction =
   | "election.auto_complete"
   | "election.first_reminder_batch"
   | "election.final_reminder_batch"
+  | "election.manual_reminder"   // organizer used "Send reminder now"
   | "election.closing_soon_notice"
   | "election.starting_soon_notice"
   | "election.full_turnout_notice"
