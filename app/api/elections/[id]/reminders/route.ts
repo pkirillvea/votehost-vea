@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic"
 import { NextResponse, after } from "next/server"
 import { requireRole } from "@/lib/auth"
 import { startManualReminder, runManualReminder } from "@/lib/manualReminder"
+import { getReminderStatus } from "@/lib/reminderStatus"
 
 // POST: "Send reminder now". Sends the early-reminder template to invited voters
 // who haven't voted, in the background; progress lives on the ManualReminder row.
@@ -36,4 +37,16 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     { reminderId: job.reminderId, recipientCount: job.recipients.length },
     { status: 202 }
   )
+}
+
+// GET: reminder status for the Reminders panel (polled only while a manual send runs).
+export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const session = await requireRole("ORGANIZER")
+  if (!session) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+
+  const { id: electionId } = await params
+  const status = await getReminderStatus(electionId)
+  if (!status) return NextResponse.json({ error: "Election not found" }, { status: 404 })
+
+  return NextResponse.json(status, { headers: { "Cache-Control": "no-store" } })
 }

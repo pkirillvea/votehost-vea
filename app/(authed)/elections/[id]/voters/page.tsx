@@ -2,6 +2,8 @@ import { redirect, notFound } from "next/navigation"
 import { db } from "@/lib/db"
 import { requireRole } from "@/lib/auth"
 import VoterManager from "@/components/admin/VoterManager"
+import RemindersPanel from "@/components/admin/RemindersPanel"
+import { getReminderStatus } from "@/lib/reminderStatus"
 import ElectionTabs from "@/components/admin/ElectionTabs"
 import { GuardLink } from "@/components/admin/UnsavedChangesGuard"
 
@@ -18,6 +20,7 @@ export default async function VotersPage({ params }: { params: Promise<{ id: str
     },
   })
   if (!election) notFound()
+  const reminderStatus = await getReminderStatus(id)
 
   return (
     <div className="p-4 sm:p-8 max-w-[1040px]">
@@ -33,6 +36,9 @@ export default async function VotersPage({ params }: { params: Promise<{ id: str
           {election.title} · {election.voters.length} voter{election.voters.length !== 1 ? "s" : ""}
         </p>
       </div>
+      {reminderStatus && (
+        <RemindersPanel electionId={id} initialStatus={reminderStatus} hasEndDate={!!election.endsAt} />
+      )}
       <VoterManager
         electionId={id}
         electionStatus={election.status}
