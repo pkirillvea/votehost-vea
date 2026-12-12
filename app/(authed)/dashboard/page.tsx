@@ -9,6 +9,8 @@ import { autoCompleteElections } from "@/lib/autoCompleteElections"
 import { HeroColorPicker } from "@/components/admin/HeroColorPicker"
 import { DismissHeroButton } from "@/components/admin/DismissHeroButton"
 import { getHeroColor } from "@/lib/heroColors"
+import { getReminderStatuses } from "@/lib/reminderStatus"
+import ReminderSummaryLine, { type ReminderSummary } from "@/components/admin/ReminderSummaryLine"
 
 const GRACE_MS = 48 * 60 * 60 * 1000
 
@@ -41,6 +43,7 @@ type ElectionCard = {
   participation: number
   heroColor: string | null
   state: "active" | "completed" | "pending_review"
+  reminders?: ReminderSummary | null
 }
 
 function ActiveCard({ e, variant }: { e: ElectionCard; variant: "hero" | "tile" }) {
@@ -113,6 +116,9 @@ function ActiveCard({ e, variant }: { e: ElectionCard; variant: "hero" | "tile" 
             <div className="text-[12.5px] opacity-80 mt-1">
               {e.votedCount} of {e.totalVoters} voted
             </div>
+            {e.state === "active" && e.reminders && (
+              <ReminderSummaryLine summary={e.reminders} className="text-[12px] opacity-70 mt-0.5" />
+            )}
           </div>
           {isCompleted && e.endedAt ? (
             <div>
@@ -216,6 +222,10 @@ export default async function DashboardPage() {
     votedCount: votedByElection.get(e.id) ?? 0,
   }))
 
+  const reminderStatuses = await getReminderStatuses(
+    elections.filter((e) => e.status === "ACTIVE").map((e) => e.id)
+  )
+
   const heroElections: ElectionCard[] = electionsWithStats
     .flatMap<ElectionCard>((e) => {
       if (e.status === "ACTIVE") {
@@ -229,6 +239,10 @@ export default async function DashboardPage() {
           participation: e._count.voters > 0 ? Math.round((e.votedCount / e._count.voters) * 100) : 0,
           heroColor: e.heroColor,
           state: "active" as const,
+          reminders: (() => {
+            const r = reminderStatuses.get(e.id)
+            return r ? { next: r.next, scheduledTotal: r.scheduledTotal, scheduledSent: r.scheduledSent } : null
+          })(),
         }]
       }
       if (e.status === "PENDING_REVIEW") {
