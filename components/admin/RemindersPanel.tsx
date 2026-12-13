@@ -23,6 +23,11 @@ function plural(n: number, word: string) {
   return `${n} ${word}${n === 1 ? "" : "s"}`
 }
 
+/** "1 invited voter who hasn't voted" / "2 invited voters who haven't voted". */
+function invitedWhoHaventVoted(n: number) {
+  return `${plural(n, "invited voter")} who ${n === 1 ? "hasn't" : "haven't"} voted`
+}
+
 function useFormat() {
   const tz = useDisplayTimeZone()
   return (iso: string) =>
@@ -215,7 +220,7 @@ export default function RemindersPanel({
               {status.manualSending ? "Sending…" : "Send reminder now"}
             </Button>
             <p id="reminders-send-note" className="text-[12px] sm:text-right" style={muted} suppressHydrationWarning>
-              {blockText ?? `To ${plural(status.manualRule.manualRecipients, "invited voter")} who haven't voted.`}
+              {blockText ?? `To ${invitedWhoHaventVoted(status.manualRule.manualRecipients)}.`}
             </p>
           </div>
         )}
@@ -234,7 +239,7 @@ export default function RemindersPanel({
         <DialogContent showCloseButton={false}>
           <DialogHeader>
             <DialogTitle>
-              Send a reminder to {plural(status.manualRecipients, "voter")} who haven&apos;t voted?
+              {`Send a reminder to ${invitedWhoHaventVoted(status.manualRecipients)}?`}
             </DialogTitle>
           </DialogHeader>
           <p className="text-sm py-2" style={{ color: "var(--vh-ink-soft)" }}>
