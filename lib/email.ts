@@ -8,6 +8,7 @@ import { formatDateInTz, getDisplayTimeZone } from "@/lib/timezone"
 import { escapeHtml, plainTextToHtml } from "@/lib/plainTextToHtml"
 import { getResolvedBranding } from "@/lib/systemBranding"
 import type { ResolvedBranding } from "@/lib/brandingResolver"
+import type { CannotActivateReason } from "@/lib/canActivate"
 
 const ALL_KEYS = [
   "email_provider",
@@ -1301,7 +1302,7 @@ export async function sendFullTurnoutStaffNotice(
 
 function buildAutoActivateFailedStaffHtml(
   election: StaffElection,
-  reason: "no_ballot" | "no_voters" | "past_endsAt",
+  reason: CannotActivateReason,
   tz: string,
   branding: ResolvedBranding,
 ): string {
@@ -1311,6 +1312,7 @@ function buildAutoActivateFailedStaffHtml(
   const ballotUrl = escapeHtml(absolutizeUrl(`/elections/${election.id}/ballot`))
   const reasonMessages: Record<typeof reason, string> = {
     no_ballot: `The ballot has no races. <a href="${ballotUrl}" style="color:${C.accent};">Add at least one race</a> to the ballot.`,
+    no_contested: `The ballot has no contested races (only uncontested races or comment questions). <a href="${ballotUrl}" style="color:${C.accent};">Add at least one contested race</a> before activating.`,
     no_voters: `There are no voters. <a href="${votersUrl}" style="color:${C.accent};">Add at least one voter</a> before the system can open voting.`,
     past_endsAt: `The scheduled close date has already passed. Update it on the <a href="${editUrl}" style="color:${C.accent};">settings page</a>.`,
   }
@@ -1342,7 +1344,7 @@ function buildAutoActivateFailedStaffHtml(
 export async function sendAutoActivateFailedStaffNotice(
   election: StaffElection,
   recipients: Array<{ email: string }>,
-  reason: "no_ballot" | "no_voters" | "past_endsAt",
+  reason: CannotActivateReason,
 ): Promise<void> {
   const branding = await getResolvedBranding()
   const tz = await getDisplayTimeZone()

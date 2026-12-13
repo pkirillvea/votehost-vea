@@ -4,6 +4,7 @@ import { requireRole } from "@/lib/auth"
 import VoterManager from "@/components/admin/VoterManager"
 import RemindersPanel from "@/components/admin/RemindersPanel"
 import { getReminderStatus } from "@/lib/reminderStatus"
+import { contestedQuestionWhere } from "@/lib/canActivate"
 import ElectionTabs from "@/components/admin/ElectionTabs"
 import { GuardLink } from "@/components/admin/UnsavedChangesGuard"
 
@@ -20,7 +21,10 @@ export default async function VotersPage({ params }: { params: Promise<{ id: str
     },
   })
   if (!election) notFound()
-  const reminderStatus = await getReminderStatus(id)
+  const [reminderStatus, contestedCount] = await Promise.all([
+    getReminderStatus(id),
+    db.question.count({ where: contestedQuestionWhere(id) }),
+  ])
 
   return (
     <div className="p-4 sm:p-8 max-w-[1040px]">
@@ -46,6 +50,7 @@ export default async function VotersPage({ params }: { params: Promise<{ id: str
         electionAutoActivate={election.autoActivate}
         electionTitle={election.title}
         questionCount={election._count.questions}
+        contestedCount={contestedCount}
         weightingEnabled={election.weightingEnabled}
         initialVoters={election.voters.map((v) => ({
           id: v.id,

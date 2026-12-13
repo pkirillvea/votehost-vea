@@ -1,7 +1,7 @@
 import { db } from "@/lib/db"
 import ErrorScreen from "@/components/ballot/ErrorScreen"
 import BallotForm from "@/components/ballot/BallotForm"
-import { canActivate } from "@/lib/canActivate"
+import { canActivate, contestedQuestionWhere } from "@/lib/canActivate"
 import { findVoterIdByToken } from "@/lib/voterToken"
 import { getDisplayTimeZone } from "@/lib/timezone"
 import { getOrganizerContactEmail } from "@/lib/email"
@@ -64,6 +64,7 @@ export default async function VotePage({ params }: { params: Promise<{ token: st
   ) {
     const check = canActivate({
       questionCount: quick.election._count.questions,
+      contestedCount: await db.question.count({ where: contestedQuestionWhere(quick.election.id) }),
       voterCount: quick.election._count.voters,
       endsAt: quick.election.endsAt,
     })

@@ -7,6 +7,7 @@ import ElectionTestEmailButton from "@/components/admin/ElectionTestEmailButton"
 import { useUnsavedChangesGuard } from "@/components/admin/UnsavedChangesGuard"
 import ImageUploadField from "@/components/admin/ImageUploadField"
 import ActivationConfirmDialog from "@/components/admin/ActivationConfirmDialog"
+import { CANNOT_ACTIVATE_MESSAGES } from "@/lib/canActivate"
 import EmailPreviewDialog from "@/components/admin/EmailPreviewDialog"
 import { useDisplayTimeZone } from "@/components/TimezoneProvider"
 import { escapeHtml, plainTextToHtml } from "@/lib/plainTextToHtml"
@@ -20,6 +21,8 @@ interface Props {
   closedAt?: string | null
   closedByEmail?: string | null
   questionCount?: number
+  /** Questions that are neither UNCONTESTED nor COMMENT. */
+  contestedCount?: number
   voterCount?: number
   uninvitedCount?: number
   initialValues?: {
@@ -159,6 +162,7 @@ export default function ElectionForm({
   closedAt,
   closedByEmail,
   questionCount = 0,
+  contestedCount = 0,
   voterCount = 0,
   uninvitedCount = 0,
   initialValues,
@@ -323,12 +327,20 @@ export default function ElectionForm({
       setConfirmActivateOpen(true)
       return
     }
-    if (
+    const pastStartAutoActivate =
       initialValues?.status === "DRAFT" &&
       status === "DRAFT" &&
       autoActivate &&
       effectiveStartsAtMoment != null &&
-      !isStartsAtFuture &&
+      !isStartsAtFuture
+    // Saving would start the election now, but it has nothing to vote on: refuse
+    // with the same message activation gives everywhere else.
+    if (pastStartAutoActivate && questionCount > 0 && contestedCount === 0) {
+      setError(CANNOT_ACTIVATE_MESSAGES.no_contested)
+      return
+    }
+    if (
+      pastStartAutoActivate &&
       // Same preconditions as the Active pill: without a race and a voter the
       // activation would be refused, so save as Draft instead of offering it.
       questionCount > 0 &&
@@ -479,6 +491,8 @@ export default function ElectionForm({
                     const activating = s === "ACTIVE" && status === "DRAFT"
                     const disabledReason = activating && questionCount === 0
                       ? "Add at least one race on the Ballot tab before activating"
+                      : activating && contestedCount === 0
+                      ? CANNOT_ACTIVATE_MESSAGES.no_contested
                       : activating && voterCount === 0
                       ? "Add at least one voter before activating"
                       // Disable the DRAFT pill while the election is active — use Cancel Activation instead.
@@ -527,7 +541,7 @@ export default function ElectionForm({
                       </span>
                     )
                   })}
-                  {status === "DRAFT" && questionCount > 0 && voterCount > 0 && (
+                  {status === "DRAFT" && contestedCount > 0 && voterCount > 0 && (
                     <p className="text-[12px] w-full mt-0.5" style={{ color: "var(--vh-muted)" }}>
                       Saving as Active will prompt you to confirm before opening voting and sending invitations.
                     </p>

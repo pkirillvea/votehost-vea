@@ -33,6 +33,8 @@ interface Props {
   electionAutoActivate: boolean
   electionTitle: string
   questionCount: number
+  /** Questions that are neither UNCONTESTED nor COMMENT. */
+  contestedCount: number
   weightingEnabled: boolean
   initialVoters: Voter[]
 }
@@ -171,6 +173,7 @@ export default function VoterManager({
   electionAutoActivate,
   electionTitle,
   questionCount,
+  contestedCount,
   weightingEnabled,
   initialVoters,
 }: Props) {
@@ -534,8 +537,8 @@ export default function VoterManager({
   // Invitations and resend are only available on ACTIVE elections.
   const canInvite = electionStatus === "ACTIVE"
   const uninvited = voters.filter((v) => !v.invitedAt).length
-  // canActivate mirrors server-side logic: need at least one race and one voter.
-  const draftCanActivate = questionCount > 0 && voters.length > 0
+  // canActivate mirrors server-side logic: need a contested race and one voter.
+  const draftCanActivate = contestedCount > 0 && voters.length > 0
   const voted = voters.filter((v) => v.hasVoted).length
   const invited = voters.filter((v) => v.invitedAt).length
   const failed = voters.filter((v) => isFailedStatus(v.lastSendStatus)).length
@@ -624,7 +627,22 @@ export default function VoterManager({
           </p>
         </div>
       )}
-      {electionStatus === "DRAFT" && questionCount > 0 && voters.length === 0 && (
+      {electionStatus === "DRAFT" && questionCount > 0 && contestedCount === 0 && (
+        <div
+          className="flex items-center gap-3 rounded-[14px] px-[18px] py-3.5"
+          style={{ background: "var(--vh-surface-2)", border: "1px solid var(--vh-line-strong)" }}
+        >
+          <span className="text-lg flex-shrink-0">🗳️</span>
+          <p className="text-[13.5px]" style={{ color: "var(--vh-ink-soft)" }}>
+            <strong>No contested races.</strong>{" "}
+            <a href={`/elections/${electionId}/ballot`} style={{ color: "var(--vh-accent)" }}>
+              Add at least one contested race
+            </a>{" "}
+            before activating.
+          </p>
+        </div>
+      )}
+      {electionStatus === "DRAFT" && contestedCount > 0 && voters.length === 0 && (
         <div
           className="flex items-center gap-3 rounded-[14px] px-[18px] py-3.5"
           style={{ background: "var(--vh-surface-2)", border: "1px solid var(--vh-line-strong)" }}

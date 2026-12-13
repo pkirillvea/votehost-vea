@@ -1,7 +1,7 @@
 import { NextResponse, after } from "next/server"
 import { requireRole } from "@/lib/auth"
 import { db } from "@/lib/db"
-import { canActivate, CANNOT_ACTIVATE_MESSAGES } from "@/lib/canActivate"
+import { canActivate, CANNOT_ACTIVATE_MESSAGES, contestedQuestionWhere } from "@/lib/canActivate"
 import { sendBallotInvitationsToUninvited } from "@/lib/sendBallotInvitationsToUninvited"
 import { startProgress, recordSent, recordFailed, finishProgress } from "@/lib/activationProgress"
 import { recordActivity } from "@/lib/recordActivity"
@@ -25,6 +25,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
 
   const check = canActivate({
     questionCount: election._count.questions,
+    contestedCount: await db.question.count({ where: contestedQuestionWhere(electionId) }),
     voterCount: election._count.voters,
     endsAt: election.endsAt,
   })

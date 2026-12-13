@@ -1,5 +1,5 @@
 import { db } from "@/lib/db"
-import { canActivate } from "@/lib/canActivate"
+import { canActivate, contestedQuestionWhere } from "@/lib/canActivate"
 import { sendBallotInvitation, sendAutoActivateFailedStaffNotice, sendElectionStartedStaffNotice } from "@/lib/email"
 import { getStaffRecipients, getViewerPlusRecipients } from "@/lib/staffRecipients"
 import { generateVoterToken, appendVoterToken } from "@/lib/voterToken"
@@ -28,6 +28,7 @@ export async function autoActivateElections(): Promise<string[]> {
   for (const election of candidates) {
     const check = canActivate({
       questionCount: election._count.questions,
+      contestedCount: await db.question.count({ where: contestedQuestionWhere(election.id) }),
       voterCount: election._count.voters,
       endsAt: election.endsAt,
     })

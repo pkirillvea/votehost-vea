@@ -6,7 +6,7 @@ import { db } from "@/lib/db"
 import { ElectionBaseSchema, ElectionSchema } from "@/lib/validations"
 import { sendElectionCompletedStaffNotice, sendElectionExtendedNoticeToUnvoted, sendElectionExtendedStaffNotice, sendElectionPendingReviewStaffNotice } from "@/lib/email"
 import { getStaffRecipients, getViewerPlusRecipients } from "@/lib/staffRecipients"
-import { canActivate, CANNOT_ACTIVATE_MESSAGES } from "@/lib/canActivate"
+import { canActivate, CANNOT_ACTIVATE_MESSAGES, contestedQuestionWhere } from "@/lib/canActivate"
 import { sendBallotInvitationsToUninvited } from "@/lib/sendBallotInvitationsToUninvited"
 import { computeTallyHash } from "@/lib/verification"
 import { sendElectionResultsEmail } from "@/lib/sendElectionResultsEmail"
@@ -94,6 +94,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       : before.endsAt
     const check = canActivate({
       questionCount: before._count.questions,
+      contestedCount: await db.question.count({ where: contestedQuestionWhere(id) }),
       voterCount: before._count.voters,
       endsAt,
     })

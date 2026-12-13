@@ -16,6 +16,7 @@ import CancelActivationButton from "@/components/admin/CancelActivationButton"
 import { GuardLink } from "@/components/admin/UnsavedChangesGuard"
 import { autoCompleteElections } from "@/lib/autoCompleteElections"
 import { electionHasWriteIns } from "@/lib/writeIn"
+import { contestedQuestionWhere } from "@/lib/canActivate"
 
 export default async function EditElectionPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await requireRole("ORGANIZER")
@@ -44,9 +45,10 @@ export default async function EditElectionPage({ params }: { params: Promise<{ i
   const hasWriteIns = election.status === "ACTIVE" ? await electionHasWriteIns(id) : false
   const votedCount = election._count.voters
   // Use SQL counts rather than loading the full voter list into memory.
-  const [totalVoterCount, invitedCount] = await Promise.all([
+  const [totalVoterCount, invitedCount, contestedCount] = await Promise.all([
     db.voter.count({ where: { electionId: id } }),
     db.voter.count({ where: { electionId: id, invitedAt: { not: null } } }),
+    db.question.count({ where: contestedQuestionWhere(id) }),
   ])
   const uninvitedCount = totalVoterCount - invitedCount
 
@@ -93,6 +95,7 @@ export default async function EditElectionPage({ params }: { params: Promise<{ i
         closedAt={election.closedAt?.toISOString() ?? null}
         closedByEmail={closedByEmail}
         questionCount={election._count.questions}
+        contestedCount={contestedCount}
         voterCount={totalVoterCount}
         uninvitedCount={uninvitedCount}
         initialValues={{
