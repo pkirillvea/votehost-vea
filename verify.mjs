@@ -310,6 +310,12 @@ for (const q of audit.questions) {
       else              console.log(`    Winner: ${result.winner ? label(result.winner) : "(none)"}`)
     }
 
+  } else if (q.type === "UNCONTESTED") {
+    // Single candidate, never voted on: no votes exist for this question.
+    const candidate = q.options[0]?.text ?? "(no candidate)"
+    console.log(`    Uncontested — ${candidate} elected without opposition (not voted on, not tallied)`)
+    if (qVotes.length > 0) console.log(`    ✗ Unexpected: ${qVotes.length} vote row(s) recorded for an uncontested race`)
+
   } else if (q.type === "COMMENT") {
     const texts = qVotes.map(v => v.writeInText).filter(Boolean)
     const grouped = {}

@@ -74,6 +74,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     | { kind: "single" | "multiple"; qLabel: string; qId: string; text: string; type: string }
     | { kind: "ranked"; qLabel: string; qId: string; text: string; type: string; maxRank: number }
     | { kind: "comment"; qLabel: string; qId: string; text: string; type: string }
+    | { kind: "uncontested"; qLabel: string; qId: string; text: string; type: string }
 
   const qDescs: QDesc[] = questions.map((q) => {
     const qLabel = `Q${q.order + 1}`
@@ -81,6 +82,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       return { kind: "ranked", qLabel, qId: q.id, text: q.text, type: q.type, maxRank: maxRankByQId.get(q.id) ?? 1 }
     if (q.type === "COMMENT")
       return { kind: "comment", qLabel, qId: q.id, text: q.text, type: q.type }
+    if (q.type === "UNCONTESTED")
+      return { kind: "uncontested", qLabel, qId: q.id, text: q.text, type: q.type }
     if (q.type === "MULTIPLE_CHOICE")
       return { kind: "multiple", qLabel, qId: q.id, text: q.text, type: q.type }
     return { kind: "single", qLabel, qId: q.id, text: q.text, type: q.type }
@@ -89,7 +92,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   // Build ordered column list
   const columns: string[] = ["BallotId"]
   for (const d of qDescs) {
-    if (d.kind === "comment") continue
+    if (d.kind === "comment" || d.kind === "uncontested") continue
     if (d.kind === "ranked") {
       for (let r = 1; r <= d.maxRank; r++) columns.push(`${d.qLabel} Rank ${r}`)
     } else {
@@ -117,7 +120,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     const row: Record<string, string> = { BallotId: ballotId }
 
     for (const d of qDescs) {
-      if (d.kind === "comment") continue
+      if (d.kind === "comment" || d.kind === "uncontested") continue
       const qVotes = qMap.get(d.qId) ?? []
 
       if (d.kind === "ranked") {
@@ -154,10 +157,11 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     `# Note: BallotId sort order does NOT reflect ballot-casting sequence (anonymized).`,
     `# Note: Write-in values are raw/un-merged. See normalizationManifest in audit.json.`,
     `# Note: COMMENT questions are omitted; free-text responses are in audit.json.`,
+    `# Note: UNCONTESTED races are omitted; they are not voted on (candidate elected without opposition).`,
     `#`,
     `# Question legend:`,
     ...qDescs.map((d) =>
-      `#   ${d.qLabel} [${d.type}]: ${d.kind === "comment" ? "(omitted) " : ""}${d.text}`
+      `#   ${d.qLabel} [${d.type}]: ${d.kind === "comment" || d.kind === "uncontested" ? "(omitted) " : ""}${d.text}`
     ),
     `#`,
   ]

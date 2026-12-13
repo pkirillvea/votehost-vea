@@ -67,6 +67,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     if (q.type === "COMMENT") {
       const noteRow = ws.addRow(["(See Comments sheet for responses)"])
       noteRow.getCell(1).font = { name: "Calibri", size: 10, italic: true, color: { argb: MUTED } }
+    } else if (q.type === "UNCONTESTED") {
+      const candRow = ws.addRow([csvSafeCell(q.candidate), "", "", "Elected without opposition"])
+      candRow.getCell(1).font = { name: "Calibri", size: 11, bold: true, color: { argb: INK } }
+      candRow.getCell(4).font = { name: "Calibri", size: 10, italic: true, color: { argb: MUTED } }
     } else if (q.type === "RANKED_CHOICE") {
       // Sub-header: Option + one col per rank + Pct
       const rankNums = Array.from({ length: q.maxRank }, (_, i) => `Rank ${i + 1}`)

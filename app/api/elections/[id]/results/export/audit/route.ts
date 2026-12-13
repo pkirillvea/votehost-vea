@@ -131,6 +131,16 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
         } : { winner: null, rounds: [] }),
       }
     }
+    if (q.type === "UNCONTESTED") {
+      // Never voted on: no counts, and no rows in votes[] below.
+      return {
+        questionId: q.questionId,
+        questionText: q.questionText,
+        type: "UNCONTESTED",
+        candidate: (q as unknown as { candidate: string }).candidate,
+        result: "elected without opposition",
+      }
+    }
     if (q.type === "COMMENT") {
       return {
         questionId: q.questionId,

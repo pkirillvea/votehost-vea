@@ -21,6 +21,7 @@ export type EnrichedRcvOption = {
 
 export type EnrichedQuestion =
   | { type: "COMMENT"; questionText: string; writeIns: string[] }
+  | { type: "UNCONTESTED"; questionText: string; candidate: string }
   | { type: "SINGLE_CHOICE" | "MULTIPLE_CHOICE"; questionText: string; options: EnrichedOption[]; isTie: boolean }
   | { type: "RANKED_CHOICE"; questionText: string; options: EnrichedRcvOption[]; maxRank: number; isTie: boolean; rcvKind: "irv" | "stv" | null; rcvRoundsCount: number }
 
@@ -76,6 +77,10 @@ export async function loadExportData(electionId: string): Promise<ExportData | n
   const turnoutPct = raw.totalVoters > 0 ? Math.round((raw.votedCount / raw.totalVoters) * 100) : 0
 
   const questions: EnrichedQuestion[] = raw.questions.map((q) => {
+    if (q.type === "UNCONTESTED") {
+      return { type: "UNCONTESTED" as const, questionText: q.questionText, candidate: q.candidate }
+    }
+
     if (q.type === "COMMENT") {
       return {
         type: "COMMENT" as const,

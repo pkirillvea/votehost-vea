@@ -39,6 +39,15 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       if (q.writeIns.length === 0) {
         rows.push({ question: csvSafeCell(q.questionText), option: "(no responses)", votes: "", percent: "", winner: "" })
       }
+    } else if (q.type === "UNCONTESTED") {
+      // Same columns: no votes or percent; the winner column says why.
+      rows.push({
+        question: csvSafeCell(q.questionText),
+        option: csvSafeCell(q.candidate),
+        votes: "",
+        percent: "",
+        winner: "Elected without opposition",
+      })
     } else if (q.type === "RANKED_CHOICE") {
       for (const opt of q.options) {
         rows.push({
