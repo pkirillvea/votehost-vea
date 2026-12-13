@@ -32,3 +32,11 @@ To send one: branch from `main` (which mirrors upstream), cherry-pick or re-appl
 - **Commit:** `fix(dashboard): drop duplicate "ago" on completed-election tiles`. It touches only `app/(authed)/dashboard/page.tsx`, and the code is identical in upstream `main`.
 - **Bug:** `formatTimeAgo()` returns "21h ago", and the tile renders it above a separate "ago" caption, so the tile reads "21h ago ago".
 - **Fix:** `formatTimeAgo()` returns only the value ("21h", "3d", "< 1h") and the caption supplies "ago". Nothing else calls it.
+
+## 5. "No outbound email is set up" shows for SMTP servers without login
+
+- **Status:** fixed on `vea/main`, not yet sent upstream.
+- **Commit:** `fix(email): treat SMTP without credentials as configured`. It touches `lib/email.ts`, `lib/emailVerify.ts` and `app/api/settings/email/verify/route.ts`. The changed lines are identical in upstream `main`.
+- **Bug:** `isEmailConfigured()` treats SMTP as set up only when host, username and password are all present. A relay that needs no login (an internal mail relay, or Mailpit in development) sends fine, but every admin page shows the "No outbound email is set up" banner, the setup wizard reopens, and the cron's daily re-verify is skipped. `verifySmtp()` and the Settings verify route also reject a config with no credentials.
+- **Fix:** SMTP counts as configured when it has a host and port. Username and password are optional but must be given together. The verifier and the send transport leave out `auth` when there is no username, and the verify route asks for a password only when a username is set.
+- **To verify:** set SMTP to a host and port with username and password empty. The banner should be gone and Verify in Settings should succeed. Then set a username with no password: Verify should report the missing password and the banner should come back.
