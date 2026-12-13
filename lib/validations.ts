@@ -85,7 +85,8 @@ export const ElectionSchema = ElectionBaseSchema.refine(
 export const QuestionSchema = z.object({
   text: z.string().min(1, "Question text is required"),
   description: z.string().max(1000).optional().nullable(),
-  type: z.enum(["SINGLE_CHOICE", "MULTIPLE_CHOICE", "RANKED_CHOICE", "COMMENT"]),
+  // UNCONTESTED is a ballot-builder type only: BallotAnswerSchema has no variant for it.
+  type: z.enum(["SINGLE_CHOICE", "MULTIPLE_CHOICE", "RANKED_CHOICE", "COMMENT", "UNCONTESTED"]),
   allowWriteIn: z.boolean().default(false),
   writeInSlots: z.number().int().min(1).max(50).default(1),
   order: z.number().int().min(0),

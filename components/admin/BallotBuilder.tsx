@@ -10,7 +10,7 @@ import { toast } from "sonner"
 import ImageUploadField from "@/components/admin/ImageUploadField"
 import { Tooltip } from "@/components/ui/tooltip"
 
-type QuestionType = "SINGLE_CHOICE" | "MULTIPLE_CHOICE" | "RANKED_CHOICE" | "COMMENT"
+type QuestionType = "SINGLE_CHOICE" | "MULTIPLE_CHOICE" | "RANKED_CHOICE" | "COMMENT" | "UNCONTESTED"
 
 interface OptionDraft {
   id?: string
@@ -49,6 +49,7 @@ const TYPES: { value: QuestionType; label: string; tooltip: string }[] = [
   { value: "SINGLE_CHOICE", label: "Single choice", tooltip: "Voter picks exactly one option." },
   { value: "MULTIPLE_CHOICE", label: "Multiple", tooltip: "Voter can pick up to a chosen maximum." },
   { value: "RANKED_CHOICE", label: "Ranked Choice", tooltip: "Voter ranks options in order of preference. A winner is automatically determined using instant-runoff (IRV) for single-seat, or STV for multi-seat elections." },
+  { value: "UNCONTESTED", label: "Uncontested", tooltip: "A race with a single candidate. Shown on the ballot for information with nothing to select, and never counted. Results list the candidate as elected without opposition." },
   { value: "COMMENT", label: "Comment / free text", tooltip: "Voter types a free-text response (e.g. suggestions, feedback). Responses are collected for organizer review — not tallied or used to pick a winner." },
 ]
 
@@ -345,13 +346,35 @@ export default function BallotBuilder({ electionId, electionStatus, firstVoteAt,
                           type="button"
                           disabled={locked}
                           onClick={() => {
-                            if (locked) return
+                            if (locked || t.value === q.type) return
+                            if (t.value === "UNCONTESTED") {
+                              // One candidate: keep the first option, drop the rest (ask if that loses more than one).
+                              const dropped = q.options.length - 1
+                              if (dropped > 1) {
+                                const first = q.options[0]?.text.trim() || "the first option"
+                                if (!confirm(`An uncontested race has one candidate. Keep "${first}" and remove the other ${dropped} options?`)) return
+                              }
+                              updateQuestion(qIndex, {
+                                type: t.value,
+                                allowWriteIn: false,
+                                writeInSlots: undefined,
+                                maxSelections: undefined,
+                                required: false,
+                                options: q.options.length ? [{ ...q.options[0], order: 0 }] : [{ text: "", order: 0 }],
+                              })
+                              return
+                            }
+                            // Leaving Uncontested: pad back to the usual two options.
+                            const fromUncontested = q.type === "UNCONTESTED"
                             updateQuestion(qIndex, {
                               type: t.value,
                               allowWriteIn: t.value === "COMMENT" ? false : q.allowWriteIn,
                               writeInSlots: t.value === "COMMENT" ? undefined : (q.writeInSlots ?? 1),
                               maxSelections: t.value === "MULTIPLE_CHOICE" ? q.maxSelections : undefined,
-                              options: t.value === "COMMENT" ? [] : q.options.length ? q.options : (q.allowWriteIn ? [] : [{ text: "", order: 0 }, { text: "", order: 1 }]),
+                              ...(fromUncontested ? { required: true } : {}),
+                              options: t.value === "COMMENT" ? []
+                                : fromUncontested && q.options.length < 2 ? [...q.options, { text: "", order: q.options.length }]
+                                : q.options.length ? q.options : (q.allowWriteIn ? [] : [{ text: "", order: 0 }, { text: "", order: 1 }]),
                             })
                           }}
                           className="px-2.5 py-1.5 rounded-[8px] text-[12.5px] transition-colors"
@@ -371,6 +394,11 @@ export default function BallotBuilder({ electionId, electionStatus, firstVoteAt,
                   })}
                 </div>
                 <div className="flex gap-1.5 flex-wrap items-center">
+                  {q.type === "UNCONTESTED" ? (
+                    <span className="text-[12.5px]" style={{ color: "var(--vh-muted)" }}>
+                      Shown to voters for information · not voted on or counted
+                    </span>
+                  ) : (
                   <Tooltip content="Required questions must be answered before the ballot can be submitted.">
                     <button
                       type="button"
@@ -387,6 +415,7 @@ export default function BallotBuilder({ electionId, electionStatus, firstVoteAt,
                       {q.required ? "Required" : "Optional"}
                     </button>
                   </Tooltip>
+                  )}
                   {(q.type === "SINGLE_CHOICE" || q.type === "MULTIPLE_CHOICE" || q.type === "RANKED_CHOICE") && (
                     <>
                       <Tooltip content="Each voter sees the options in a different random order to reduce position bias.">
@@ -459,7 +488,7 @@ export default function BallotBuilder({ electionId, electionStatus, firstVoteAt,
                         >
                           <textarea
                             ref={autoResize}
-                            placeholder={`Option ${oIndex + 1}`}
+                            placeholder={q.type === "UNCONTESTED" ? "Candidate name" : `Option ${oIndex + 1}`}
                             value={o.text}
                             onChange={(e) => { autoResize(e.currentTarget); updateOption(qIndex, oIndex, { text: e.target.value }) }}
                             onKeyDown={blockEnter}
@@ -487,6 +516,7 @@ export default function BallotBuilder({ electionId, electionStatus, firstVoteAt,
                               {detailOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
                             </button>
                           </Tooltip>
+                          {q.type !== "UNCONTESTED" && (
                           <Tooltip content="Remove this option">
                             <button
                               type="button"
@@ -502,6 +532,7 @@ export default function BallotBuilder({ electionId, electionStatus, firstVoteAt,
                               ×
                             </button>
                           </Tooltip>
+                          )}
                         </div>
 
                         {detailOpen && (
@@ -555,6 +586,7 @@ export default function BallotBuilder({ electionId, electionStatus, firstVoteAt,
                     )
                   })}
 
+                  {q.type !== "UNCONTESTED" && (
                   <button
                     type="button"
                     onClick={() => addOption(qIndex)}
@@ -564,6 +596,7 @@ export default function BallotBuilder({ electionId, electionStatus, firstVoteAt,
                   >
                     + Add option
                   </button>
+                  )}
 
                   {q.type === "MULTIPLE_CHOICE" && q.options.length > 0 && (
                     <div className="flex flex-wrap items-center gap-2 mt-1">

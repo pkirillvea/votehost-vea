@@ -19,6 +19,7 @@ enum QuestionType {
   MULTIPLE_CHOICE
   RANKED_CHOICE
   COMMENT // Free-text / feedback; collected for organizer review, not tallied
+  UNCONTESTED // Single-candidate race; shown on the ballot for information, never voted on or tallied
 }
 
 enum QuorumType {

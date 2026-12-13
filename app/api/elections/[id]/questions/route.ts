@@ -9,7 +9,11 @@ const BallotSchema = z.array(
   QuestionSchema.extend({
     id: z.string().optional(),
     options: z.array(OptionSchema.extend({ id: z.string().optional() })).optional(),
-  })
+  }).refine(
+    // Other types keep their UI-only option minimum; an uncontested race is one candidate.
+    (q) => q.type !== "UNCONTESTED" || q.options?.length === 1,
+    { message: "Uncontested races need exactly one candidate.", path: ["options"] },
+  )
 )
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -55,10 +59,11 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
           text: q.text,
           description: q.description ?? null,
           type: q.type,
-          allowWriteIn: q.allowWriteIn ?? false,
+          // Nothing to answer on an uncontested race: never required, no write-ins.
+          allowWriteIn: q.type === "UNCONTESTED" ? false : (q.allowWriteIn ?? false),
           writeInSlots: q.writeInSlots ?? 1,
           order: q.order,
-          required: q.required ?? true,
+          required: q.type === "UNCONTESTED" ? false : (q.required ?? true),
           maxSelections: q.maxSelections ?? null,
           seats: q.seats ?? 1,
           randomizeOptions: q.randomizeOptions ?? false,
