@@ -25,3 +25,10 @@ To send one: branch from `main` (which mirrors upstream), cherry-pick or re-appl
 - **Bug:** on a Draft election with Auto-start on and an Opens date already past, Save changes opens an "Activate now?" prompt even when the election has no races or no voters. The Active status pill is disabled in that state, but this prompt doesn't check. Confirming sends `PATCH /api/elections/:id` with `status: "ACTIVE"`, the route answers `409 {"error":"Add at least one race to the ballot before activating."}` (or the no-voters message), and the form replaces that text with "Failed to save election" because it only displays Zod issue arrays. The user stays on Settings with no clue why.
 - **Fix:** show the past-start prompt only when `questionCount > 0 && voterCount > 0`, so an unready election saves as Draft (the cron's existing auto-activate-failed notice covers it). When the route returns a string `error`, display it instead of the generic message, which also surfaces the route's other 409/423 messages (locked schedule, past close date).
 - **To verify:** Draft election, Auto-start on, Opens yesterday, no races. Save changes should save without a prompt. Add a race and a voter, set Opens back in the past: the prompt appears and activation succeeds.
+
+## 4. Completed-election dashboard tile reads "21h ago ago"
+
+- **Status:** fixed on `vea/main`, not yet sent upstream.
+- **Commit:** `fix(dashboard): drop duplicate "ago" on completed-election tiles`. It touches only `app/(authed)/dashboard/page.tsx`, and the code is identical in upstream `main`.
+- **Bug:** `formatTimeAgo()` returns "21h ago", and the tile renders it above a separate "ago" caption, so the tile reads "21h ago ago".
+- **Fix:** `formatTimeAgo()` returns only the value ("21h", "3d", "< 1h") and the caption supplies "ago". Nothing else calls it.
