@@ -49,7 +49,7 @@ interface Question {
   id: string
   text: string
   description?: string | null
-  type: "SINGLE_CHOICE" | "MULTIPLE_CHOICE" | "RANKED_CHOICE" | "COMMENT"
+  type: "SINGLE_CHOICE" | "MULTIPLE_CHOICE" | "RANKED_CHOICE" | "COMMENT" | "UNCONTESTED"
   required: boolean
   allowWriteIn?: boolean
   writeInSlots?: number
@@ -462,6 +462,9 @@ export default function BallotForm({ token, electionId, electionTitle, branding,
         return `${i + 1}. ${label}`
       })
     }
+    if (q.type === "UNCONTESTED") {
+      return [`${q.options[0]?.text ?? ""} — uncontested`]
+    }
     const text = (answers[q.id] as string) ?? ""
     return text.trim() ? [text.trim()] : ["(no response)"]
   }
@@ -470,6 +473,43 @@ export default function BallotForm({ token, electionId, electionTitle, branding,
 
   function renderQuestionInput(q: Question) {
     const groupLabelId = `q-label-${q.id}`
+
+    // Informational only: no input, never part of the submitted ballot.
+    if (q.type === "UNCONTESTED") {
+      const c = q.options[0]
+      return (
+        <div
+          role="group"
+          aria-labelledby={groupLabelId}
+          className="rounded-[14px] p-4 space-y-3"
+          style={{ background: "var(--vh-surface-2)", border: "1px solid var(--vh-line)" }}
+        >
+          <p className="text-[13px] font-medium" style={{ color: "var(--vh-ink-soft)" }}>
+            Uncontested — elected without opposition. There is nothing to select.
+          </p>
+          {c && (
+            <div className="flex items-start gap-3 rounded-[12px] p-3" style={{ background: "var(--vh-surface)", border: "1px solid var(--vh-line)" }}>
+              {q.showOptionAvatars !== false && <RcvAvatar option={c} size={48} />}
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <p className="text-base font-semibold text-vh-ink break-words">{c.text}</p>
+                {c.bio && <p className="text-sm text-vh-muted leading-relaxed whitespace-pre-wrap break-words">{c.bio}</p>}
+                {c.website && (
+                  <a
+                    href={c.website}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-sm underline break-all"
+                    style={{ color: "var(--vh-accent)" }}
+                  >
+                    {c.website.replace(/^https?:\/\//, "")}
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )
+    }
 
     if (q.type === "SINGLE_CHOICE") {
       const writeInSelected = answers[q.id] === "__WRITEIN__"

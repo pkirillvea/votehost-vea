@@ -118,6 +118,13 @@ export async function POST(req: Request) {
         { status: 400 }
       )
     }
+    // Uncontested races are informational: nothing may be recorded for them.
+    if (question.type === "UNCONTESTED") {
+      return NextResponse.json(
+        { error: `"${question.text}" is uncontested; there is nothing to vote on.` },
+        { status: 400 }
+      )
+    }
     if (answer.type !== question.type) {
       return NextResponse.json(
         { error: `The answer for "${question.text}" doesn't match the question type.` },
@@ -215,7 +222,7 @@ export async function POST(req: Request) {
   }
 
   // Enforce required questions
-  const requiredIds = new Set(questions.filter((q) => q.required).map((q) => q.id))
+  const requiredIds = new Set(questions.filter((q) => q.required && q.type !== "UNCONTESTED").map((q) => q.id))
   const answeredIds = new Set(answers.map((a) => a.questionId))
   const missing = [...requiredIds].filter((id) => !answeredIds.has(id))
   if (missing.length > 0) {

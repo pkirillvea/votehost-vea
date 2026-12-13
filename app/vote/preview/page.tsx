@@ -62,6 +62,22 @@ const SAMPLE_QUESTIONS = [
     ],
   },
   {
+    id: "q5",
+    text: "Treasurer",
+    description: null,
+    type: "UNCONTESTED" as const,
+    required: false,
+    options: [
+      {
+        id: "q5-a",
+        text: "Samuel Ortiz",
+        bio: "Samuel is a certified public accountant and has kept the association's books for the past two years.",
+        photoUrl: null,
+        website: null,
+      },
+    ],
+  },
+  {
     id: "q4",
     text: "Additional comments or concerns",
     description: null,
