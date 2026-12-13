@@ -1,6 +1,7 @@
 "use client"
 
-import { formatCountdown, useNow } from "@/components/admin/ReminderCountdown"
+import { useNow } from "@/components/admin/ReminderCountdown"
+import { formatCountdown } from "@/lib/formatCountdown"
 import type { ReminderStatus } from "@/lib/reminderStatus"
 
 export type ReminderSummary = Pick<ReminderStatus, "next" | "scheduledTotal" | "scheduledSent">

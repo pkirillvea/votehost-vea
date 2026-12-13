@@ -2,9 +2,8 @@ import { db } from "@/lib/db"
 import type { SessionPayload } from "@/lib/auth"
 import { recordActivity } from "@/lib/recordActivity"
 import { sendReminderToVoter, type ReminderElection } from "@/lib/reminderSend"
-
-/** One manual reminder per election per this interval. */
-export const MANUAL_REMINDER_INTERVAL_MS = 4 * 60 * 60 * 1000
+import { getReminderStatus } from "@/lib/reminderStatus"
+import { MANUAL_REMINDER_INTERVAL_MS, type ManualBlock } from "@/lib/manualReminderRule"
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000
 
@@ -27,8 +26,8 @@ export type ManualReminderJob = {
 
 export type StartManualReminderResult =
   | { ok: true; job: ManualReminderJob }
-  | { ok: false; reason: "not_found" | "not_active" | "no_recipients" }
-  | { ok: false; reason: "rate_limited"; nextAllowedAt: Date }
+  | { ok: false; reason: "not_found" }
+  | { ok: false; reason: "blocked"; block: ManualBlock }
 
 /**
  * Validate and claim a manual reminder send. On success the rate-limit slot is
@@ -37,6 +36,12 @@ export type StartManualReminderResult =
  * read or written here.
  */
 export async function startManualReminder(electionId: string, actor: Actor): Promise<StartManualReminderResult> {
+  // The send rule (lib/manualReminderRule.ts) is evaluated on the same status the
+  // panel shows, so the server refuses exactly what the panel disables.
+  const status = await getReminderStatus(electionId)
+  if (!status) return { ok: false, reason: "not_found" }
+  if (status.manualBlock) return { ok: false, reason: "blocked", block: status.manualBlock }
+
   const election = await db.election.findUnique({
     where: { id: electionId },
     select: {
@@ -45,17 +50,17 @@ export async function startManualReminder(electionId: string, actor: Actor): Pro
     },
   })
   if (!election) return { ok: false, reason: "not_found" }
-  if (election.status !== "ACTIVE") return { ok: false, reason: "not_active" }
 
   const recipients = await db.voter.findMany({
     where: manualReminderRecipientWhere(electionId),
     select: { id: true, name: true, email: true },
     orderBy: { name: "asc" },
   })
-  // Nobody to remind: don't spend the 4h slot.
-  if (recipients.length === 0) return { ok: false, reason: "no_recipients" }
+  // Nobody to remind: don't spend the slot.
+  if (recipients.length === 0) return { ok: false, reason: "blocked", block: { reason: "no_recipients" } }
 
-  // Atomic claim: only one request can move lastManualReminderAt forward per window.
+  // Atomic claim against a concurrent "Send reminder now": only one request can
+  // move lastManualReminderAt forward per interval.
   const now = new Date()
   const claimed = await db.election.updateMany({
     where: {
@@ -69,17 +74,11 @@ export async function startManualReminder(electionId: string, actor: Actor): Pro
     data: { lastManualReminderAt: now },
   })
   if (claimed.count === 0) {
-    const current = await db.election.findUnique({
-      where: { id: electionId },
-      select: { status: true, lastManualReminderAt: true },
-    })
-    if (!current || current.status !== "ACTIVE" || !current.lastManualReminderAt) {
-      return { ok: false, reason: "not_active" }
-    }
+    const current = await getReminderStatus(electionId)
     return {
       ok: false,
-      reason: "rate_limited",
-      nextAllowedAt: new Date(current.lastManualReminderAt.getTime() + MANUAL_REMINDER_INTERVAL_MS),
+      reason: "blocked",
+      block: current?.manualBlock ?? { reason: current?.electionStatus === "ACTIVE" ? "sending" : "not_active" },
     }
   }
 

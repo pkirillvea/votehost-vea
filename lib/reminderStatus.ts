@@ -1,5 +1,10 @@
 import { db } from "@/lib/db"
-import { MANUAL_REMINDER_INTERVAL_MS } from "@/lib/manualReminder"
+import {
+  MANUAL_REMINDER_INTERVAL_MS,
+  manualReminderBlock,
+  type ManualBlock,
+  type ManualRuleInput,
+} from "@/lib/manualReminderRule"
 
 // Single source of truth for "which reminders does this election have, and where
 // do they stand". Planned times mirror the scheduling rules in
@@ -59,7 +64,11 @@ export type ReminderStatus = {
   /** Invited voters who haven't voted — who a manual reminder would go to now. */
   manualRecipients: number
   manualSending: boolean
-  /** Set while the 4h manual-send limit is in effect. */
+  /** Inputs to the manual-send rule, so the panel can re-evaluate it as time passes. */
+  manualRule: ManualRuleInput
+  /** Why a manual send isn't allowed right now (as of the server's clock), or null. */
+  manualBlock: ManualBlock | null
+  /** When the current timing block lifts, if one is in effect. */
   nextManualAllowedAt: string | null
   canSendManual: boolean
 }
@@ -72,7 +81,7 @@ type ElectionRow = {
   lastManualReminderAt: Date | null
 }
 
-type SentAgg = { count: number; firstAt: Date | null }
+type SentAgg = { count: number; firstAt: Date | null; lastAt: Date | null }
 
 function scheduledEntry(
   kind: ScheduledReminderKind,
@@ -146,10 +155,31 @@ function compute(
   })
   const manualSending = manual.some((m) => m.sending)
 
-  const allowedAt = e.lastManualReminderAt
-    ? new Date(e.lastManualReminderAt.getTime() + MANUAL_REMINDER_INTERVAL_MS)
-    : null
-  const nextManualAllowedAt = allowedAt && allowedAt > now ? allowedAt.toISOString() : null
+  // Latest scheduled send to any of this election's voters (early or final).
+  const lastEarly = agg.earlySent?.lastAt ?? null
+  const lastFinal = agg.finalSent?.lastAt ?? null
+  const lastScheduled =
+    lastEarly && (!lastFinal || lastEarly > lastFinal)
+      ? { kind: "early" as const, at: lastEarly.toISOString() }
+      : lastFinal
+      ? { kind: "final" as const, at: lastFinal.toISOString() }
+      : null
+  // Scheduled reminders that will still send to someone.
+  const pendingFor = { early: agg.earlyPending, final: agg.finalPending }
+  const upcomingSends = scheduled
+    .filter((r) => (r.state === "scheduled" || r.state === "due") && r.plannedAt && pendingFor[r.kind] > 0)
+    .map((r) => ({ kind: r.kind, at: r.plannedAt! }))
+
+  const manualRule: ManualRuleInput = {
+    electionStatus: e.status,
+    manualSending,
+    manualRecipients: agg.manualRecipients,
+    lastManualAt: e.lastManualReminderAt?.toISOString() ?? null,
+    lastScheduled,
+    upcoming: upcomingSends,
+  }
+  const manualBlock = manualReminderBlock(manualRule, now.getTime())
+  const nextManualAllowedAt = manualBlock && "allowedAt" in manualBlock ? manualBlock.allowedAt : null
 
   return {
     electionId: e.id,
@@ -161,9 +191,10 @@ function compute(
     scheduledSent: live.filter((r) => r.state === "sent").length,
     manualRecipients: agg.manualRecipients,
     manualSending,
+    manualRule,
+    manualBlock,
     nextManualAllowedAt,
-    canSendManual:
-      e.status === "ACTIVE" && agg.manualRecipients > 0 && !nextManualAllowedAt && !manualSending,
+    canSendManual: manualBlock == null,
   }
 }
 
@@ -184,12 +215,14 @@ export async function getReminderStatuses(electionIds: string[]): Promise<Map<st
         where: { electionId: inIds, firstReminderSentAt: { not: null } },
         _count: { _all: true },
         _min: { firstReminderSentAt: true },
+        _max: { firstReminderSentAt: true },
       }),
       db.voter.groupBy({
         by: ["electionId"],
         where: { electionId: inIds, secondReminderSentAt: { not: null } },
         _count: { _all: true },
         _min: { secondReminderSentAt: true },
+        _max: { secondReminderSentAt: true },
       }),
       // Same eligibility as the sweep: invited, not voted, not yet sent this reminder.
       db.voter.groupBy({
@@ -217,8 +250,11 @@ export async function getReminderStatuses(electionIds: string[]): Promise<Map<st
       }),
     ])
 
-  const sentMap = (rows: { electionId: string; _count: { _all: number }; _min: Record<string, Date | null> }[], field: string) =>
-    new Map(rows.map((r) => [r.electionId, { count: r._count._all, firstAt: r._min[field] ?? null }]))
+  const sentMap = (
+    rows: { electionId: string; _count: { _all: number }; _min: Record<string, Date | null>; _max: Record<string, Date | null> }[],
+    field: string,
+  ) =>
+    new Map(rows.map((r) => [r.electionId, { count: r._count._all, firstAt: r._min[field] ?? null, lastAt: r._max[field] ?? null }]))
   const countMap = (rows: { electionId: string; _count: { _all: number } }[]) =>
     new Map(rows.map((r) => [r.electionId, r._count._all]))
 

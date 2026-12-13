@@ -14,6 +14,8 @@ import {
 import { useDisplayTimeZone } from "@/components/TimezoneProvider"
 import ReminderCountdown, { useNow } from "@/components/admin/ReminderCountdown"
 import type { ManualReminderEntry, ReminderStatus, ScheduledReminder } from "@/lib/reminderStatus"
+import { describeManualBlock, manualReminderBlock } from "@/lib/manualReminderRule"
+import { formatClock, formatIn } from "@/lib/formatCountdown"
 
 const POLL_MS = 2000
 
@@ -108,7 +110,7 @@ export default function RemindersPanel({
   const [starting, setStarting] = useState(false)
   const wasSendingRef = useRef(initialStatus.manualSending)
   const now = useNow()
-  const fmt = useFormat()
+  const tz = useDisplayTimeZone()
 
   // Poll only while a manual send is running.
   useEffect(() => {
@@ -134,10 +136,15 @@ export default function RemindersPanel({
   }, [status])
 
   const isActive = status.electionStatus === "ACTIVE"
-  const limitedUntil = status.nextManualAllowedAt && new Date(status.nextManualAllowedAt).getTime() > now
-    ? status.nextManualAllowedAt
+  // Same rule the server enforces, re-evaluated as the clock moves.
+  const block = manualReminderBlock(status.manualRule, now)
+  const blockText = block
+    ? describeManualBlock(block, {
+        time: (iso) => formatClock(iso, tz, now),
+        inText: (iso) => formatIn(iso, now),
+      })
     : null
-  const canSend = isActive && status.manualRecipients > 0 && !status.manualSending && !limitedUntil && !starting
+  const canSend = !block && !starting
 
   async function refresh() {
     const res = await fetch(`/api/elections/${electionId}/reminders`, { cache: "no-store" }).catch(() => null)
@@ -163,8 +170,6 @@ export default function RemindersPanel({
     if (res.status === 202) {
       wasSendingRef.current = true
       toast.success(`Sending a reminder to ${plural(body.recipientCount, "voter")}…`)
-    } else if (res.status === 429 && body.nextAllowedAt) {
-      toast.error(`A reminder was sent recently. Next one allowed ${fmt(body.nextAllowedAt)}.`)
     } else {
       toast.error(body.error ?? "Failed to send reminder")
     }
@@ -172,10 +177,7 @@ export default function RemindersPanel({
   }
 
   let hint: React.ReactNode
-  if (!isActive) hint = "Manual reminders are available while the election is active."
-  else if (status.manualSending) hint = "Sending a manual reminder…"
-  else if (limitedUntil) hint = <>Next manual reminder allowed {fmt(limitedUntil)} (<ReminderCountdown target={limitedUntil} />).</>
-  else if (status.manualRecipients === 0) hint = "Every invited voter has voted."
+  if (blockText) hint = blockText
   else hint = <>Sends the early-reminder email now to {plural(status.manualRecipients, "invited voter")} who haven&apos;t voted. Scheduled reminders are not affected.</>
 
   return (
@@ -189,7 +191,7 @@ export default function RemindersPanel({
           <h2 id="reminders-heading" className="text-[15px] font-semibold" style={{ color: "var(--vh-ink)" }}>
             Reminders
           </h2>
-          <p className="text-[12.5px] mt-0.5" style={muted}>{hint}</p>
+          <p className="text-[12.5px] mt-0.5" style={muted} suppressHydrationWarning>{hint}</p>
         </div>
         {isActive && (
           <Button

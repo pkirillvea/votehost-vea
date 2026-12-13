@@ -4,6 +4,9 @@ import { NextResponse, after } from "next/server"
 import { requireRole } from "@/lib/auth"
 import { startManualReminder, runManualReminder } from "@/lib/manualReminder"
 import { getReminderStatus } from "@/lib/reminderStatus"
+import { describeManualBlock } from "@/lib/manualReminderRule"
+import { formatClock, formatIn } from "@/lib/formatCountdown"
+import { getDisplayTimeZone } from "@/lib/timezone"
 
 // POST: "Send reminder now". Sends the early-reminder template to invited voters
 // who haven't voted, in the background; progress lives on the ManualReminder row.
@@ -15,19 +18,21 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   const started = await startManualReminder(electionId, session)
 
   if (!started.ok) {
-    switch (started.reason) {
-      case "not_found":
-        return NextResponse.json({ error: "Election not found" }, { status: 404 })
-      case "not_active":
-        return NextResponse.json({ error: "Reminders can only be sent while the election is active." }, { status: 409 })
-      case "no_recipients":
-        return NextResponse.json({ error: "Every invited voter has already voted." }, { status: 409 })
-      case "rate_limited":
-        return NextResponse.json(
-          { error: "A reminder was sent recently.", nextAllowedAt: started.nextAllowedAt.toISOString() },
-          { status: 429 }
-        )
+    if (started.reason === "not_found") {
+      return NextResponse.json({ error: "Election not found" }, { status: 404 })
     }
+    const { block } = started
+    const tz = await getDisplayTimeZone()
+    const now = Date.now()
+    const error = describeManualBlock(block, {
+      time: (iso) => formatClock(iso, tz, now),
+      inText: (iso) => formatIn(iso, now),
+    })
+    const timed = "allowedAt" in block
+    return NextResponse.json(
+      { error, reason: block.reason, ...(timed ? { nextAllowedAt: block.allowedAt } : {}) },
+      { status: timed ? 429 : 409 },
+    )
   }
 
   const { job } = started
