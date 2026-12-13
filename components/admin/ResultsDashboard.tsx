@@ -203,6 +203,9 @@ export default function ResultsDashboard({ electionId, initialData, endsAt, elec
 
       {/* Per-question result cards */}
       {data.questions.map((q) => {
+        // Listed together in the Uncontested section below.
+        if (q.type === "UNCONTESTED") return null
+
         if (q.type === "COMMENT") {
           return (
             <div
@@ -628,6 +631,39 @@ export default function ResultsDashboard({ electionId, initialData, endsAt, elec
           </div>
         )
       })}
+
+      {/* Uncontested races: not voted on, listed for the record */}
+      {(() => {
+        const uncontested = data.questions.flatMap((q) => (q.type === "UNCONTESTED" ? [q] : []))
+        if (uncontested.length === 0) return null
+        return (
+          <div className="bg-vh-surface rounded-[16px] p-6" style={{ border: "1px solid var(--vh-line)" }}>
+            <div className="flex items-baseline justify-between gap-3 mb-4">
+              <h3 className="text-[16px] font-semibold min-w-0 flex-1">Uncontested</h3>
+              <span
+                className="flex-shrink-0 text-[11.5px] uppercase tracking-wide px-2.5 py-1 rounded-full"
+                style={{ background: "var(--vh-surface-2)", color: "var(--vh-muted)" }}
+              >
+                Not voted on
+              </span>
+            </div>
+            <ul className="flex flex-col gap-1.5">
+              {uncontested.map((q) => (
+                <li
+                  key={q.questionId}
+                  className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-0.5 sm:gap-3 text-[13.5px] rounded-[10px] px-3.5 py-2.5"
+                  style={{ background: "var(--vh-surface-2)" }}
+                >
+                  <span className="font-medium min-w-0 break-words" style={{ color: "var(--vh-ink)" }}>{q.questionText}</span>
+                  <span className="min-w-0 break-words" style={{ color: "var(--vh-ink-soft)" }}>
+                    {q.candidate} <span style={{ color: "var(--vh-muted)" }}>· elected without opposition</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )
+      })()}
     </div>
   )
 }

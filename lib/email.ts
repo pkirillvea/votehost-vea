@@ -98,8 +98,10 @@ export type EmailMode = "invite" | "reminder-early" | "reminder-final" | "result
 
 export type ResultsQuestion = {
   questionText: string
-  type: "SINGLE_CHOICE" | "MULTIPLE_CHOICE" | "RANKED_CHOICE" | "COMMENT"
+  type: "SINGLE_CHOICE" | "MULTIPLE_CHOICE" | "RANKED_CHOICE" | "COMMENT" | "UNCONTESTED"
   options?: Array<{ optionText: string; count: number; pct: number; winner: boolean }>
+  /** UNCONTESTED only: the sole candidate, elected without opposition. */
+  candidate?: string
   // writeInCount removed — COMMENT questions are omitted from voter email by default
 }
 
@@ -384,6 +386,12 @@ function buildResultsHtml(p: Payload, tz: string, branding: ResolvedBranding): s
       </td></tr>`
     : ""
 
+  const uncontested = (r?.questions ?? []).filter((q) => q.type === "UNCONTESTED")
+  const uncontestedSection = uncontested.length === 0 ? "" : `<tr><td style="padding:12px 32px 8px;">
+      <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:13px;font-weight:600;color:${C.ink};margin-bottom:8px;">Uncontested</div>
+      ${uncontested.map((q) => `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:13px;color:${C.ink};margin-bottom:6px;">${escapeHtml(q.questionText)}: <strong>${escapeHtml(q.candidate ?? "")}</strong> <span style="color:${C.muted};">— elected without opposition</span></div>`).join("")}
+    </td></tr>`
+
   const questionSections = (r?.questions ?? []).map((q, qi) => {
     const qLabel = escapeHtml(q.questionText)
 
@@ -392,6 +400,8 @@ function buildResultsHtml(p: Payload, tz: string, branding: ResolvedBranding): s
     // and the audit export. Broadcasting unmoderated free text to all voters is
     // risky, and a bare count conveys nothing useful.
     if (q.type === "COMMENT") return ""
+    // Uncontested races are listed together after the contested results.
+    if (q.type === "UNCONTESTED") return ""
 
     const optionRows = (q.options ?? []).map((opt) => {
       const barColor = opt.winner ? C.accent : "#7d92b0"
@@ -424,6 +434,7 @@ function buildResultsHtml(p: Payload, tz: string, branding: ResolvedBranding): s
     </td></tr>
     ${turnoutBlock}
     ${questionSections}
+    ${uncontestedSection}
     <tr><td style="padding:16px 32px 24px;">
       <hr style="border:none;border-top:1px solid ${C.line};margin:0 0 18px;" />
       <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12.5px;color:${C.muted};line-height:1.6;">Thank you to everyone who participated.</p>

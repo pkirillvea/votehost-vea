@@ -39,6 +39,16 @@ export async function getResultsForElection(electionId: string) {
   const questionResults = (questions as QuestionWithOptions[]).map((question) => {
     const questionVotes = (votes as Vote[]).filter((v) => v.questionId === question.id)
 
+    // Uncontested: one candidate, elected without opposition. Never tallied.
+    if (question.type === "UNCONTESTED") {
+      return {
+        questionId: question.id,
+        questionText: question.text,
+        type: question.type,
+        candidate: question.options[0]?.text ?? "",
+      }
+    }
+
     if (question.type === "COMMENT") {
       return {
         questionId: question.id,

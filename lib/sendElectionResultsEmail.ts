@@ -17,10 +17,13 @@ export async function sendElectionResultsEmail(
   const turnoutPct =
     raw.totalVoters > 0 ? Math.round((raw.votedCount / raw.totalVoters) * 100) : 0
 
-  const questions: ResultsQuestion[] = raw.questions.flatMap((q) => {
+  const questions: ResultsQuestion[] = raw.questions.flatMap((q): ResultsQuestion[] => {
     // COMMENT questions are omitted from the voter results email. The full grouped
     // responses are available in the admin dashboard and audit export.
     if (q.type === "COMMENT") return []
+    if (q.type === "UNCONTESTED") {
+      return [{ questionText: q.questionText, type: "UNCONTESTED" as const, candidate: q.candidate }]
+    }
 
     const rawOptions = (
       q as { options?: Array<{ optionText: string; count?: number; firstChoiceCount?: number }> }

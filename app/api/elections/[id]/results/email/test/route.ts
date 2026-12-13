@@ -24,9 +24,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const turnoutPct =
     raw.totalVoters > 0 ? Math.round((raw.votedCount / raw.totalVoters) * 100) : 0
 
-  const questions: ResultsQuestion[] = raw.questions.flatMap((q) => {
+  const questions: ResultsQuestion[] = raw.questions.flatMap((q): ResultsQuestion[] => {
     // COMMENT questions are omitted from voter results email
     if (q.type === "COMMENT") return []
+    if (q.type === "UNCONTESTED") {
+      return [{ questionText: q.questionText, type: "UNCONTESTED" as const, candidate: q.candidate }]
+    }
     const rawOptions = (q as { options?: Array<{ optionText: string; count?: number; firstChoiceCount?: number }> }).options ?? []
     const getCount = (o: { count?: number; firstChoiceCount?: number }) =>
       q.type === "RANKED_CHOICE" ? (o.firstChoiceCount ?? 0) : (o.count ?? 0)
