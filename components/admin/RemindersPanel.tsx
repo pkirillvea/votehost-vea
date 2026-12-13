@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import {
@@ -106,21 +106,41 @@ export default function RemindersPanel({
   hasEndDate: boolean
 }) {
   const [status, setStatus] = useState(initialStatus)
+  // A server re-render (router.refresh after activation, navigation back to this
+  // tab) brings a new initialStatus; adopt it rather than keep the first one.
+  const [seenInitial, setSeenInitial] = useState(initialStatus)
+  if (initialStatus !== seenInitial) {
+    setSeenInitial(initialStatus)
+    setStatus(initialStatus)
+  }
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [starting, setStarting] = useState(false)
   const wasSendingRef = useRef(initialStatus.manualSending)
   const now = useNow()
   const tz = useDisplayTimeZone()
 
+  const refresh = useCallback(async () => {
+    const res = await fetch(`/api/elections/${electionId}/reminders`, { cache: "no-store" }).catch(() => null)
+    if (res?.ok) setStatus(await res.json())
+  }, [electionId])
+
+  // Fetch on mount too: the page may have been served from the client router
+  // cache with a status from before the election was activated.
+  useEffect(() => {
+    let alive = true
+    fetch(`/api/elections/${electionId}/reminders`, { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: ReminderStatus | null) => { if (alive && data) setStatus(data) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [electionId])
+
   // Poll only while a manual send is running.
   useEffect(() => {
     if (!status.manualSending) return
-    const t = setInterval(async () => {
-      const res = await fetch(`/api/elections/${electionId}/reminders`, { cache: "no-store" }).catch(() => null)
-      if (res?.ok) setStatus(await res.json())
-    }, POLL_MS)
+    const t = setInterval(refresh, POLL_MS)
     return () => clearInterval(t)
-  }, [electionId, status.manualSending])
+  }, [refresh, status.manualSending])
 
   // Announce completion once.
   useEffect(() => {
@@ -135,7 +155,6 @@ export default function RemindersPanel({
     wasSendingRef.current = status.manualSending
   }, [status])
 
-  const isActive = status.electionStatus === "ACTIVE"
   // Same rule the server enforces, re-evaluated as the clock moves.
   const block = manualReminderBlock(status.manualRule, now)
   const blockText = block
@@ -144,12 +163,8 @@ export default function RemindersPanel({
         inText: (iso) => formatIn(iso, now),
       })
     : null
+  const showButton = status.electionStatus === "ACTIVE" || status.electionStatus === "DRAFT"
   const canSend = !block && !starting
-
-  async function refresh() {
-    const res = await fetch(`/api/elections/${electionId}/reminders`, { cache: "no-store" }).catch(() => null)
-    if (res?.ok) setStatus(await res.json())
-  }
 
   // Re-read the count so the confirmation shows the real number right now.
   async function openConfirm() {
@@ -176,9 +191,10 @@ export default function RemindersPanel({
     await refresh()
   }
 
-  let hint: React.ReactNode
-  if (blockText) hint = blockText
-  else hint = <>Sends the early-reminder email now to {plural(status.manualRecipients, "invited voter")} who haven&apos;t voted. Scheduled reminders are not affected.</>
+  const description =
+    status.electionStatus === "ACTIVE" || status.electionStatus === "DRAFT"
+      ? "Scheduled reminders go out automatically. \u201cSend reminder now\u201d emails the early reminder to invited voters who haven't voted, without affecting them."
+      : "This election has closed; no more reminders are sent."
 
   return (
     <section
@@ -191,16 +207,17 @@ export default function RemindersPanel({
           <h2 id="reminders-heading" className="text-[15px] font-semibold" style={{ color: "var(--vh-ink)" }}>
             Reminders
           </h2>
-          <p className="text-[12.5px] mt-0.5" style={muted} suppressHydrationWarning>{hint}</p>
+          <p className="text-[12.5px] mt-0.5" style={muted}>{description}</p>
         </div>
-        {isActive && (
-          <Button
-            onClick={openConfirm}
-            disabled={!canSend}
-            className="flex-shrink-0"
-          >
-            {status.manualSending ? "Sending…" : "Send reminder now"}
-          </Button>
+        {showButton && (
+          <div className="flex flex-col sm:items-end gap-1 sm:max-w-[300px] flex-shrink-0">
+            <Button onClick={openConfirm} disabled={!canSend} aria-describedby="reminders-send-note">
+              {status.manualSending ? "Sending…" : "Send reminder now"}
+            </Button>
+            <p id="reminders-send-note" className="text-[12px] sm:text-right" style={muted} suppressHydrationWarning>
+              {blockText ?? `To ${plural(status.manualRule.manualRecipients, "invited voter")} who haven't voted.`}
+            </p>
+          </div>
         )}
       </div>
 
