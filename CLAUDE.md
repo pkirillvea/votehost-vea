@@ -21,6 +21,15 @@ Next.js (App Router) + Prisma/Postgres election app. This is VEA's fork of Cable
 - `npm run lint`. There are about 35 existing warnings. Add none, and don't fix unrelated ones in feature commits.
 - `npm test` (small tsx unit tests).
 
+## Browser checks on staging
+Playwright is available on this machine for clicking through the UI headlessly. It is not a project dependency, so keep it out of `package.json`.
+- Run it in the Docker image `mcr.microsoft.com/playwright:v1.66.0-noble` with `--network host`, pointed at `http://127.0.0.1:3000`. The host's own browser (`~/.cache/ms-playwright`) won't launch because system libraries are missing.
+- Put the script and `npm i playwright@1.66.0` in a scratch folder outside the repo, mount it into the container (`-v dir:dir -w dir`), and run `node script.mjs`. The npm version must match the image tag.
+- Log in by POSTing to `/api/auth/login` from the browser context (`ctx.request.post`) as a temporary test admin, then drive pages with `getByRole`.
+- To see real errors behind toast text, log the status and body of every non-GET `/api/` response (`page.on("response")`).
+- To control reminder or auto-activate timing, run `docker compose stop cron` and trigger a tick yourself: `docker compose exec -T app sh -c 'wget -qO- --header="Authorization: Bearer $CRON_SECRET" --post-data="" http://127.0.0.1:3000/api/reminders/run'`. Run `docker compose start cron` afterwards.
+- Count and delete only your own test emails in Mailpit, using its search API (for example `DELETE /api/v1/search?query=subject:"<test title>"`). Never clear the whole mailbox.
+
 ## Schema
 - The container runs `prisma db push --accept-data-loss` on start. `prisma/migrations` is historical, so keep schema changes additive.
 - Tables included in backups are listed explicitly in `lib/backup/dumpData.ts`.
