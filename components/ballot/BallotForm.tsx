@@ -1158,7 +1158,9 @@ export default function BallotForm({ token, electionId, electionTitle, branding,
           </p>
           <nav className="space-y-1 flex-1">
             {questions.map((q, i) => {
-              const done = isAnswered(q)
+              // Uncontested races have nothing to answer: show a neutral "i", not a check.
+              const info = q.type === "UNCONTESTED"
+              const done = !info && isAnswered(q)
               return (
                 <button
                   key={q.id}
@@ -1173,7 +1175,7 @@ export default function BallotForm({ token, electionId, electionTitle, branding,
                       color: done ? "white" : "var(--vh-muted)",
                     }}
                   >
-                    {done ? "✓" : i + 1}
+                    {info ? "i" : done ? "✓" : i + 1}
                   </span>
                   <span className="break-words text-vh-ink-soft">{q.text}</span>
                 </button>
