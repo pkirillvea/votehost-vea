@@ -285,6 +285,17 @@ const CASES: Case[] = [
     run: (m) => m.sendBallotInvitation({ ...invitePayload, electionId: null, voterId: null, templateElectionId: "e1" }, "invite"),
   },
   {
+    name: "custom-reminder-early",
+    overrides: [{ key: "reminder_early", subject: "{{days_left}} left: {{election_title}}", intro: "{{voter_name}}, only {{days_left}} until {{closing_time}}.", closing: "" }],
+    run: (m) => m.sendBallotInvitation({ ...invitePayload, daysLeft: 1, votedCount: 41, totalVoters: 120 }, "reminder-early"),
+  },
+  {
+    name: "custom-reminder-final",
+    system: { "email_template.reminder_final.closing": "From {{org_name}}." },
+    overrides: [{ key: "reminder_final", intro: "Last call for {{election_title}} — closes {{closing_time}}." }],
+    run: (m) => m.sendBallotInvitation({ ...invitePayload, endsAt: null }, "reminder-final"),
+  },
+  {
     name: "ballot-recovery-no-close",
     run: (m) => (m.sendBallotRecoveryLink as (a: unknown) => Promise<void>)({
       voter: { name: "Alex", email: "a@example.org" },

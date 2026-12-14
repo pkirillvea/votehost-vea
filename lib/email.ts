@@ -12,6 +12,7 @@ import type { CannotActivateReason } from "@/lib/canActivate"
 import {
   BUILTIN,
   NO_CLOSING_TIME,
+  daysLeftText,
   normalizeTemplateText,
   renderBlocks,
   renderSubject,
@@ -155,21 +156,13 @@ export type Payload = {
 }
 
 
-function buildSubject(mode: EmailMode, customSubject: string | null | undefined, electionTitle: string): string {
-  if (mode === "invite") {
-    return customSubject || `You're invited to vote: ${electionTitle}`
-  }
-  if (mode === "reminder-early") {
-    return customSubject
-      ? `Reminder: ${customSubject}`
-      : `Reminder — you haven't voted yet: ${electionTitle}`
-  }
-  if (mode === "results") {
-    return `Results: ${electionTitle}`
-  }
-  return customSubject
-    ? `Closing in 24 hours: ${customSubject}`
-    : `Closing in 24 hours: ${electionTitle}`
+// Built-in subjects. The old per-election subject (and its "Reminder: …" and
+// "Closing in 24 hours: …" forms) now lives in the election's template overrides.
+function buildSubject(mode: EmailMode, electionTitle: string): string {
+  if (mode === "invite") return `You're invited to vote: ${electionTitle}`
+  if (mode === "reminder-early") return `Reminder — you haven't voted yet: ${electionTitle}`
+  if (mode === "results") return `Results: ${electionTitle}`
+  return `Closing in 24 hours: ${electionTitle}`
 }
 
 // Hex values for email clients that don't support oklch or CSS variables
@@ -340,7 +333,7 @@ function buildInviteHtml(p: Payload, tz: string, branding: ResolvedBranding, w: 
   `)
 }
 
-function buildReminderEarlyHtml(p: Payload, tz: string, branding: ResolvedBranding): string {
+function buildReminderEarlyHtml(p: Payload, tz: string, branding: ResolvedBranding, w: Wording): string {
   const title = escapeHtml(p.electionTitle)
   const name = escapeHtml(p.voterName)
   const link = escapeHtml(p.magicLink)
@@ -373,6 +366,18 @@ function buildReminderEarlyHtml(p: Payload, tz: string, branding: ResolvedBrandi
       </td></tr>`
     : ""
 
+  // Closing: the whole footer row (built-in: "Already voted?…"); none if emptied.
+  // The blank line below held the old per-election footer; it stays so an
+  // uncustomized reminder is byte-identical to before (lib/__golden__/email).
+  const closingRow = w.closingHtml === "" ? "" : `<tr><td style="padding:0 32px 28px;">
+      <table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
+        <td style="border-top:1px solid ${C.line};padding-top:18px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;color:${C.muted};line-height:1.6;">
+          ${w.closingHtml ?? "Already voted? Ignore this — reminders stop automatically once your ballot is in."}
+          
+        </td>
+      </tr></table>
+    </td></tr>`
+
   return emailWrapper(`
     ${brandRow(branding)}
     ${logoRow(p.emailLogoUrl)}
@@ -381,27 +386,20 @@ function buildReminderEarlyHtml(p: Payload, tz: string, branding: ResolvedBrandi
         ⏰ ${days != null ? `${days} day${days !== 1 ? "s" : ""} left` : "Closing soon"}
       </div>
       <h1 style="margin:0 0 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">You haven't voted yet</h1>
-      <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">Hi ${name},</p>
+      ${w.introHtml ?? `<p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">Hi ${name},</p>
       <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
         Just a friendly reminder — the <strong style="color:${C.ink};">${title}</strong> is closing${closeStr ? ` on <strong style="color:${C.ink};">${closeStr}</strong>` : " soon"}. It only takes a few minutes.
-      </p>
+      </p>`}
     </td></tr>
     ${turnoutBlock}
     <tr><td style="padding:0 32px 20px;">
       <a href="${link}" style="display:inline-block;background:${C.accent};color:#ffffff;text-decoration:none;padding:14px 28px;border-radius:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;font-weight:500;">Vote now →</a>
     </td></tr>
-    <tr><td style="padding:0 32px 28px;">
-      <table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
-        <td style="border-top:1px solid ${C.line};padding-top:18px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;color:${C.muted};line-height:1.6;">
-          Already voted? Ignore this — reminders stop automatically once your ballot is in.
-          ${p.emailFooter ? `<br><br>${plainTextToHtml(p.emailFooter)}` : ""}
-        </td>
-      </tr></table>
-    </td></tr>
+    ${closingRow}
   `)
 }
 
-function buildReminderFinalHtml(p: Payload, tz: string, branding: ResolvedBranding): string {
+function buildReminderFinalHtml(p: Payload, tz: string, branding: ResolvedBranding, w: Wording): string {
   const title = escapeHtml(p.electionTitle)
   const name = escapeHtml(p.voterName)
   const link = escapeHtml(p.magicLink)
@@ -415,10 +413,10 @@ function buildReminderFinalHtml(p: Payload, tz: string, branding: ResolvedBrandi
         ⏰ Closing in 24 hours
       </div>
       <h1 style="margin:0 0 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">Don't miss your chance to vote</h1>
-      <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">Hi ${name},</p>
+      ${w.introHtml ?? `<p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">Hi ${name},</p>
       <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
         This is your last chance — the <strong style="color:${C.ink};">${title}</strong> closes${closeStr ? ` on <strong style="color:${C.ink};">${closeStr}</strong>` : " in less than 24 hours"}.
-      </p>
+      </p>`}
     </td></tr>
     <tr><td style="padding:16px 32px 20px;">
       <a href="${link}" style="display:inline-block;background:${C.danger};color:#ffffff;text-decoration:none;padding:14px 28px;border-radius:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;font-weight:500;">Vote before it closes →</a>
@@ -431,7 +429,7 @@ function buildReminderFinalHtml(p: Payload, tz: string, branding: ResolvedBrandi
       <table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
         <td style="border-top:1px solid ${C.line};padding-top:18px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;color:${C.muted};line-height:1.6;">
           🔒 This link is unique to you. Don't share this email.
-          ${p.emailFooter ? `<br><br>${plainTextToHtml(p.emailFooter)}` : ""}
+          ${w.closingHtml ? `<br><br>${w.closingHtml}` : ""}
         </td>
       </tr></table>
     </td></tr>
@@ -514,8 +512,8 @@ function buildResultsHtml(p: Payload, tz: string, branding: ResolvedBranding): s
 }
 
 function buildHtml(payload: Payload, mode: EmailMode, tz: string, branding: ResolvedBranding, w: Wording): string {
-  if (mode === "reminder-early") return buildReminderEarlyHtml(payload, tz, branding)
-  if (mode === "reminder-final") return buildReminderFinalHtml(payload, tz, branding)
+  if (mode === "reminder-early") return buildReminderEarlyHtml(payload, tz, branding, w)
+  if (mode === "reminder-final") return buildReminderFinalHtml(payload, tz, branding, w)
   if (mode === "results") return buildResultsHtml(payload, tz, branding)
   return buildInviteHtml(payload, tz, branding, w)
 }
@@ -529,20 +527,20 @@ const MODE_TEMPLATE: Record<EmailMode, TemplateKey> = {
 
 /** Wording for a sendBallotInvitation email: the election's, else the system's. */
 async function payloadWording(p: Payload, mode: EmailMode, tz: string, branding: ResolvedBranding): Promise<Wording> {
-  if (mode !== "invite") return BUILTIN_WORDING
+  if (mode === "results") return BUILTIN_WORDING
   const key = MODE_TEMPLATE[mode]
   const t = p.templateText ?? (await resolveEmailTemplate(p.templateElectionId ?? p.electionId ?? null, key))
   return wording(key, t, {
     voter_name: p.voterName,
     election_title: p.electionTitle,
     closing_time: closingTimeValue(p.endsAt, tz),
+    days_left: daysLeftText(p.daysLeft),
     org_name: branding.orgName,
   })
 }
 
 function payloadSubject(p: Payload, mode: EmailMode, w: Wording): string {
-  if (mode === "invite") return w.subject ?? buildSubject(mode, null, p.electionTitle)
-  return buildSubject(mode, p.emailSubject, p.electionTitle)
+  return w.subject ?? buildSubject(mode, p.electionTitle)
 }
 
 export type SendClassification = "ok" | "quota" | "transient" | "permanent"
