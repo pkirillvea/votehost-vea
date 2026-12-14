@@ -35,7 +35,13 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   if (new Set(ids).size !== ids.length) {
     return NextResponse.json({ error: "An election is listed twice." }, { status: 400 })
   }
-  if (ids.length > 0 && (await db.election.count({ where: { id: { in: ids } } })) !== ids.length) {
+  // Titles of every election involved, before and after, for the activity entry.
+  const involvedIds = [...new Set([...ids, ...user.memberships.map((m) => m.electionId)])]
+  const elections = involvedIds.length > 0
+    ? await db.election.findMany({ where: { id: { in: involvedIds } }, select: { id: true, title: true } })
+    : []
+  const titleOf = new Map(elections.map((e) => [e.id, e.title]))
+  if (ids.some((eid) => !titleOf.has(eid))) {
     return NextResponse.json({ error: "One of the elections no longer exists." }, { status: 400 })
   }
 
@@ -62,8 +68,15 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     targetLabel: user.email,
     metadata: {
       global: { from: user.global, to: global },
-      added: memberships.filter((m) => !beforeById.has(m.electionId)).map((m) => m.electionId),
-      removed: user.memberships.filter((m) => !ids.includes(m.electionId)).map((m) => m.electionId),
+      added: memberships
+        .filter((m) => !beforeById.has(m.electionId))
+        .map((m) => ({ id: m.electionId, title: titleOf.get(m.electionId) ?? null, role: m.role })),
+      removed: user.memberships
+        .filter((m) => !ids.includes(m.electionId))
+        .map((m) => ({ id: m.electionId, title: titleOf.get(m.electionId) ?? null, role: m.role })),
+      changed: memberships
+        .filter((m) => beforeById.has(m.electionId) && beforeById.get(m.electionId) !== m.role)
+        .map((m) => ({ id: m.electionId, title: titleOf.get(m.electionId) ?? null, from: beforeById.get(m.electionId), to: m.role })),
     },
   })
   return NextResponse.json({ ok: true })

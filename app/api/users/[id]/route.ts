@@ -33,10 +33,16 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     })
     // A viewer account can't organize any election: cap its memberships (effective role
     // is already the lower of the two; this keeps the stored rows honest).
+    let capped: { id: string; title: string }[] = []
     if (parsed.data.role === "VIEWER") {
+      const organizing = await tx.electionMember.findMany({
+        where: { userId: id, role: "ORGANIZER" },
+        select: { election: { select: { id: true, title: true } } },
+      })
+      capped = organizing.map((m) => m.election)
       await tx.electionMember.updateMany({ where: { userId: id, role: "ORGANIZER" }, data: { role: "VIEWER" } })
     }
-    return updated
+    return { ...updated, capped }
   })
   await recordActivity({
     session,
@@ -44,9 +50,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     targetType: "user",
     targetId: id,
     targetLabel: user.email,
-    metadata: { from: before?.role, to: user.role },
+    // Elections where the account was an organizer and is now a viewer.
+    metadata: {
+      from: before?.role,
+      to: user.role,
+      ...(user.capped.length > 0 ? { organizerToViewer: user.capped } : {}),
+    },
   })
-  return NextResponse.json({ ...user, hasPassword: user.passwordHash !== null, passwordHash: undefined })
+  return NextResponse.json({ ...user, capped: undefined, hasPassword: user.passwordHash !== null, passwordHash: undefined })
 }
 
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {

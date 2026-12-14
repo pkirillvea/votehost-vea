@@ -60,6 +60,19 @@ function reformatTarget(label: string): string {
   return label.replace(/ <(.+)>$/, " — $1")
 }
 
+interface ElectionRef { label: string; role?: string; from?: string; to?: string }
+
+// Reads a list of elections from activity metadata: objects with a title, or bare ids.
+function electionRefs(v: unknown): ElectionRef[] {
+  if (!Array.isArray(v)) return []
+  return v.map((e) => {
+    if (typeof e === "string") return { label: e }
+    const o = (e ?? {}) as Record<string, unknown>
+    const str = (k: string) => (typeof o[k] === "string" ? (o[k] as string) : undefined)
+    return { label: str("title") ? `"${str("title")}"` : (str("id") ?? "?"), role: str("role"), from: str("from"), to: str("to") }
+  })
+}
+
 function getDetail(log: LogEntry): string | null {
   const { action, metadata: meta, targetLabel } = log
 
@@ -135,7 +148,23 @@ function getDetail(log: LogEntry): string | null {
   // User role change
   if (action === "user.role_change" && meta && typeof meta.from === "string" && typeof meta.to === "string") {
     const arrow = `${formatRole(meta.from)} → ${formatRole(meta.to)}`
-    return targetLabel ? `${targetLabel}: ${arrow}` : arrow
+    const line = targetLabel ? `${targetLabel}: ${arrow}` : arrow
+    const capped = electionRefs(meta.organizerToViewer)
+    return capped.length ? `${line}\nNow a viewer on: ${capped.map((e) => e.label).join(", ")}` : line
+  }
+
+  // User election access (added/removed/changed hold {id, title, role} objects;
+  // entries written before titles were recorded hold bare election ids)
+  if (action === "user.access_change" && meta) {
+    const lines: string[] = targetLabel ? [targetLabel] : []
+    const g = meta.global as { from?: unknown; to?: unknown } | undefined
+    if (g && g.from !== g.to) lines.push(g.to ? "Given access to all elections" : "Access to all elections removed")
+    const withRole = (e: ElectionRef) => (e.role ? `${e.label} (${formatRole(e.role)})` : e.label)
+    const added = electionRefs(meta.added), removed = electionRefs(meta.removed), changed = electionRefs(meta.changed)
+    if (added.length)   lines.push(`Added to: ${added.map(withRole).join(", ")}`)
+    if (removed.length) lines.push(`Removed from: ${removed.map((e) => e.label).join(", ")}`)
+    if (changed.length) lines.push(`Role changed: ${changed.map((e) => `${e.label} (${formatRole(e.from ?? "")} → ${formatRole(e.to ?? "")})`).join(", ")}`)
+    return lines.length ? lines.join("\n") : null
   }
 
   // User invite
