@@ -333,6 +333,13 @@ function RestoreDialog({ open, onOpenChange }: RestoreDialogProps) {
                   </>
                 )}
               </div>
+              {parsedHeader.type === "elections" && (
+                <div className="text-zinc-600 pt-1">
+                  {Number(parsedHeader.schemaVersion) < 5
+                    ? "This archive predates per-election access: restored elections will have no assigned organizers or viewers. Assign them from each election's People tab."
+                    : "Organizer and viewer assignments are restored for accounts that exist on this server; others are skipped."}
+                </div>
+              )}
             </div>
           )}
 

@@ -4,6 +4,7 @@ import type {
   AdminUser,
   BallotReceipt,
   Election,
+  ElectionMember,
   Question,
   Option,
   Voter,
@@ -23,12 +24,14 @@ export type BackupData = {
   // Added in schema v3 — included in both "full" and "elections" backups.
   ballotReceipts: BallotReceipt[]
   writeInMerges: WriteInMerge[]
+  // Added in schema v5 — included in both backup types.
+  electionMembers?: ElectionMember[]
 }
 
 export async function dumpDatabase(
   type: BackupType,
 ): Promise<{ data: BackupData; counts: BackupCounts }> {
-  const [elections, questions, options, voters, votes, ballotReceipts, writeInMerges] =
+  const [elections, questions, options, voters, votes, ballotReceipts, writeInMerges, electionMembers] =
     await Promise.all([
       db.election.findMany(),
       db.question.findMany(),
@@ -37,9 +40,10 @@ export async function dumpDatabase(
       db.vote.findMany(),
       db.ballotReceipt.findMany(),
       db.writeInMerge.findMany(),
+      db.electionMember.findMany(),
     ])
 
-  const data: BackupData = { elections, questions, options, voters, votes, ballotReceipts, writeInMerges }
+  const data: BackupData = { elections, questions, options, voters, votes, ballotReceipts, writeInMerges, electionMembers }
   const counts: BackupCounts = {
     elections: elections.length,
     questions: questions.length,
@@ -48,6 +52,7 @@ export async function dumpDatabase(
     votes: votes.length,
     ballotReceipts: ballotReceipts.length,
     writeInMerges: writeInMerges.length,
+    electionMembers: electionMembers.length,
   }
 
   if (type === "full") {

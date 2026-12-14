@@ -2,15 +2,18 @@ import { BRAND_NAME } from "@/lib/branding"
 
 export const MAGIC = Buffer.from("VHBK", "ascii")
 export const FORMAT_VERSION = 2  // v2 adds GCM AAD over the outer header
-export const CURRENT_SCHEMA_VERSION = "4"
+export const CURRENT_SCHEMA_VERSION = "5"
 // All schema versions this build can restore.
 //   "1" — mislabeled by the writer before v1.0.0; contains schema-2-shaped data.
 //   "2" — v1.0.0–v1.0.3; QuestionType used WRITE_IN (renamed to COMMENT in v1.1.0).
 //          Both "1" and "2" archives have WRITE_IN mapped → COMMENT on restore.
 //   "3" — adds WriteInMerge + BallotReceipt to backup coverage.
-//   "4" — current; adds Election.brandLogoUrl/brandLogoDeleteUrl. Older archives
+//   "4" — adds Election.brandLogoUrl/brandLogoDeleteUrl. Older archives
 //          restore with both set to null (election falls back to the system logo).
-export const SUPPORTED_SCHEMA_VERSIONS = ["1", "2", "3", "4"] as const
+//   "5" — current; adds ElectionMember and AdminUser.global (per-election access).
+//          Full restores of older archives mark ORGANIZER/VIEWER accounts global,
+//          as the upgrade does; their elections restore with no members.
+export const SUPPORTED_SCHEMA_VERSIONS = ["1", "2", "3", "4", "5"] as const
 export const GCM_TAG_LENGTH = 16
 
 export type BackupType = "full" | "elections"
@@ -26,6 +29,9 @@ export type BackupCounts = {
   // Added in schema v3:
   ballotReceipts?: number
   writeInMerges?: number
+  // Added in schema v5:
+  electionMembers?: number
+  electionMembersSkipped?: number // elections-only restore: member's account not on this server
 }
 
 export type BackupHeader = {

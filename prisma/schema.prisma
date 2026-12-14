@@ -103,6 +103,7 @@ model Election {
   receipts      BallotReceipt[]
   activityLogs  ActivityLog[]
   writeInMerges WriteInMerge[]
+  members       ElectionMember[]
 }
 
 model Question {
@@ -279,6 +280,32 @@ model AdminUser {
   totpEnabledAt              DateTime?
   recoveryCodeHashes         String[]  @default([]) // bcrypt hashes of one-time recovery codes
   twoFactorPromptDismissedAt DateTime? // set when user skips the post-login 2FA recommendation
+
+  // ORGANIZER/VIEWER only: access to every election instead of only assigned ones.
+  // Ignored for ADMIN. Existing accounts were backfilled to true (docker-entrypoint.sh).
+  global      Boolean          @default(false)
+  memberships ElectionMember[]
+}
+
+enum ElectionMemberRole {
+  ORGANIZER
+  VIEWER
+}
+
+// Per-election access for non-global ORGANIZER/VIEWER accounts.
+// Effective role on the election = the lower of AdminUser.role and this role.
+model ElectionMember {
+  id         String             @id @default(cuid())
+  electionId String
+  election   Election           @relation(fields: [electionId], references: [id], onDelete: Cascade)
+  userId     String
+  user       AdminUser          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role       ElectionMemberRole
+  addedById  String? // no FK, like AdminUser.invitedById
+  createdAt  DateTime           @default(now())
+
+  @@unique([electionId, userId])
+  @@index([userId])
 }
 
 model Setting {

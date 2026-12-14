@@ -38,6 +38,15 @@ export async function restoreDatabase(
     brandLogoDeleteUrl: e.brandLogoDeleteUrl ?? null,
   }))
 
+  // Schema v1–v4 archives predate per-election access: mark ORGANIZER/VIEWER accounts
+  // global so a full restore keeps today's access, exactly as the upgrade backfill does.
+  const preMembership = Number(schemaVersion) < 5
+  const adminUsers = data.adminUsers?.map((u) =>
+    preMembership ? { ...u, global: u.role === "ORGANIZER" || u.role === "VIEWER" } : u,
+  )
+
+  let membersSkipped = 0
+
   await db.$transaction(async (tx) => {
     // Delete children before parents to respect FK constraints.
     // WriteInMerge FKs both Election and Question; BallotReceipt FKs Election.
@@ -83,11 +92,27 @@ export async function restoreDatabase(
       if (data.settings && data.settings.length > 0) {
         await tx.setting.createMany({ data: data.settings })
       }
-      if (data.adminUsers && data.adminUsers.length > 0) {
-        await tx.adminUser.createMany({ data: data.adminUsers })
+      if (adminUsers && adminUsers.length > 0) {
+        await tx.adminUser.createMany({ data: adminUsers })
         await tx.adminUser.updateMany({
           data: { tokenVersion: { increment: 1 } },
         })
+      }
+    }
+
+    // ElectionMember FKs Election and AdminUser — insert last. An elections-only
+    // restore keeps this server's accounts, so drop members whose account isn't here.
+    if (data.electionMembers && data.electionMembers.length > 0) {
+      let members = data.electionMembers
+      if (type !== "full") {
+        const existing = new Set(
+          (await tx.adminUser.findMany({ select: { id: true } })).map((u) => u.id),
+        )
+        members = members.filter((m) => existing.has(m.userId))
+        membersSkipped = data.electionMembers.length - members.length
+      }
+      if (members.length > 0) {
+        await tx.electionMember.createMany({ data: members })
       }
     }
   })
@@ -100,6 +125,8 @@ export async function restoreDatabase(
     votes: data.votes.length,
     ballotReceipts: data.ballotReceipts?.length ?? 0,
     writeInMerges: data.writeInMerges?.length ?? 0,
+    electionMembers: (data.electionMembers?.length ?? 0) - membersSkipped,
+    electionMembersSkipped: membersSkipped,
   }
 
   if (type === "full") {

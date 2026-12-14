@@ -35,6 +35,7 @@ Playwright is available on this machine for clicking through the UI headlessly. 
 ## Schema
 - The container runs `prisma db push --accept-data-loss` on start. `prisma/migrations` is historical, so keep schema changes additive.
 - Tables included in backups are listed explicitly in `lib/backup/dumpData.ts`.
+- `docker-entrypoint.sh` runs one-off data migrations before `db push`. Running `npm run dev` against an existing database skips them. For per-election permissions, existing organizers and viewers must be marked global, or they lose access: `UPDATE "AdminUser" SET "global" = true WHERE role IN ('ORGANIZER','VIEWER');` (run once, right after the first `db push` that adds the column).
 
 ## Conventions
 - Gate admin API routes with `requireRole("ORGANIZER" | "ADMIN" | ...)` from `lib/auth`.

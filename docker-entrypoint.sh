@@ -105,6 +105,43 @@ async function main() {
 main().catch(err => { console.error('Pre-push enum migration error:', err); process.exit(1); });
 "
 
+echo "Running pre-push migration: AdminUser.global backfill..."
+# Per-election permissions: ORGANIZER/VIEWER accounts are scoped to assigned elections
+# unless AdminUser.global is true. The column defaults to false, so add it here first and
+# mark every existing ORGANIZER/VIEWER global; otherwise db push would add it as false and
+# they would lose access. Runs only while the column is missing (once per install).
+node -e "
+const { Client } = require('pg');
+async function main() {
+  const c = new Client({ connectionString: process.env.DATABASE_URL });
+  await c.connect();
+  try {
+    const hasTable = await c.query(
+      \"SELECT 1 FROM information_schema.tables WHERE table_name='AdminUser' LIMIT 1\"
+    );
+    const hasColumn = await c.query(
+      \"SELECT 1 FROM information_schema.columns WHERE table_name='AdminUser' AND column_name='global' LIMIT 1\"
+    );
+    if (hasTable.rowCount > 0 && hasColumn.rowCount === 0) {
+      await c.query('BEGIN');
+      await c.query('ALTER TABLE \"AdminUser\" ADD COLUMN \"global\" BOOLEAN NOT NULL DEFAULT false');
+      const r = await c.query(
+        \"UPDATE \\\"AdminUser\\\" SET \\\"global\\\" = true WHERE role IN ('ORGANIZER', 'VIEWER')\"
+      );
+      await c.query('COMMIT');
+      console.log('AdminUser.global backfill complete: ' + r.rowCount + ' account(s) set to all elections');
+    } else {
+      console.log('AdminUser.global backfill: no action needed');
+    }
+  } catch (e) {
+    await c.query('ROLLBACK').catch(() => {});
+    throw e;
+  }
+  await c.end();
+}
+main().catch(err => { console.error('Pre-push global backfill error:', err); process.exit(1); });
+"
+
 echo "Applying database schema..."
 node node_modules/prisma/build/index.js db push --accept-data-loss
 echo "Schema applied."
