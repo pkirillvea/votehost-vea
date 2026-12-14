@@ -46,4 +46,5 @@ Playwright is used for clicking through the UI headlessly. It is not a project d
 - Long sends run after the response via `after()` from `next/server`, as in the `activate` and `resume-invitations` routes.
 - Voter emails go through `sendBallotInvitation(payload, mode)` in `lib/email.ts`, followed by `recordVoterSendResult`. Each send mints a new voter token, and only the newest 3 are kept (`lib/voterToken.ts`).
 - Emails use inline hex colours from the `C` table in `lib/email.ts`. Never use CSS variables or oklch in emails.
+- Voter email wording (subject, intro, closing) is editable: built-in text and placeholders in `lib/emailTemplates.ts`, stored per system and per election in `lib/emailTemplateStore.ts`. Change wording there, not in the builders; built-in wording must keep rendering byte-identical, which `lib/emailGolden.test.ts` checks (`UPDATE_GOLDEN=1` re-records after an intended change).
 - Voter-facing and email logos resolve via `getResolvedBranding()` in `lib/systemBranding.ts` (election override, then system logo, then the VoteHost mark).

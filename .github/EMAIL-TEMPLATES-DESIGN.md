@@ -123,7 +123,7 @@ Notes on the list:
 - The editor shows a soft hint under the field: "`{{foo}}` isn't a placeholder; it will appear as written."
 - If there's no close date, `{{closing_time}}` becomes "soon". Today's code switches whole phrases instead ("is closing soon", "closes in less than 24 hours"). The built-in text keeps those exact phrases (see §3). Only custom text gets "soon".
 - Placeholder values are plain text. They're inserted before `plainTextToHtml`, so they're escaped once with everything else.
-- Custom text loses today's bold on the title and date. Bolding placeholder values would mean a markup rule, and plain text is the point.
+- In custom text, `{{election_title}}` and `{{closing_time}}` are bold in the body, with the same inline style the built-in wording uses (decided at review; see §8). Subjects are plain.
 
 ---
 
@@ -229,7 +229,7 @@ What changes in the existing code:
   - Their values now live in the election override (see Migration).
   - Callers keep passing them for one release, unused, so the diff is limited to `lib/email.ts`. They're removed together with the columns.
 - **V5** (`sendBallotResetNotices`): `BallotResetElection` gains `id`, because one caller has to pass it.
-- **V6 and V7**: already have `electionId`. Their `intro` string in `BallotReceiptEmailParams` becomes the resolved intro HTML. A non-empty closing adds a row under the privacy note.
+- **V6 and V7**: already have `electionId`. Their `intro` string in `BallotReceiptEmailParams` becomes the resolved intro HTML. A non-empty closing is appended after `<br><br>` in the privacy-note cell, not as a new row (see §8).
 - **V8** (`sendActivationCancelledVoterNotices`): gains an `electionId` parameter (one caller).
 - **V9 and V10**: already load the election. Each one stops reading `emailFooter`.
 - The 15 staff and account emails are untouched.
@@ -296,7 +296,7 @@ Clicking a row opens the editor (below), in place, with a back link.
 
 The new tab order is: Settings · Ballot · Voters · **Emails** · People · Results · Activity.
 
-- **Who sees it:** the page uses `requireElectionPageAccess(id, "ORGANIZER")`. `ElectionTabs` gains a `canEditEmails` prop and hides the tab for viewers. The coverage test then checks the new page and routes.
+- **Who sees it:** the page uses `requireElectionPageAccess(id, "ORGANIZER")`. Viewers never see `ElectionTabs` (they only get the results page), so the tab needs no role prop. The coverage test then checks the new page and routes.
 - **The list:** the same 10 rows as the system tab. The badge means "differs from the system wording".
 - **A note above the list:** "Changes apply to emails sent from now on." If the election is active, it adds: "Emails already sent aren't changed."
 
@@ -365,7 +365,7 @@ In the **Email customization** card:
 
 - **Removed:** Subject line, Intro message, Footer text, **Preview email** and the test-email button. The preview and test move to the Emails tab.
 - **Kept:** Header image and Brand logo. These are images, not wording, and the brand logo also appears on ballot pages.
-- **Added** under the images: **Edit email text →**, linking to `/elections/<id>/emails`.
+- **Added** under the card title: a line linking to the **Emails tab →** (`/elections/<id>/emails`). Before the election exists, it says the wording can be changed on the Emails tab after creating it.
 - The card is renamed **Email images**.
 
 ### APIs (all CSRF-checked)
@@ -373,8 +373,9 @@ In the **Email customization** card:
 | Route | Gate |
 |---|---|
 | `GET/PUT/DELETE /api/settings/email-templates/[key]` | `requireRole("ADMIN")`. DELETE is Reset. |
-| `GET/PUT/DELETE /api/elections/[id]/email-templates/[key]` | `requireElectionAccess(id, "ORGANIZER")`, which covers admins, global organizers and member organizers. Viewers get 403. |
-| `POST /api/email-templates/preview` and `/test` | Admin when `electionId` is absent. Otherwise `requireElectionAccess(electionId, "ORGANIZER")`. |
+| `GET/PUT/DELETE /api/elections/[id]/email-templates/[key]` | `requireElectionAccess(id, "ORGANIZER")`, which covers admins, global organizers and member organizers. Viewers get 403; anyone without access to the election gets 404, as on every election route. PUT and DELETE return 409 once the election is archived. |
+| `POST …/email-templates/[key]/preview` and `…/[key]/test`, under both prefixes above | Same gate as their prefix. (Built per level rather than as one shared route with an `electionId` field, so the election routes fall under the coverage test.) |
+| `GET /api/settings/email-templates`, `GET /api/elections/[id]/email-templates` | The list with a `customized` flag per template. |
 
 Validation (zod):
 
@@ -388,10 +389,12 @@ There are four new actions, each added to `ActivityAction` and `activityLabels`:
 
 | Action | Label | Category | Metadata |
 |---|---|---|---|
-| `settings.email_template_update` | "Email template updated" | settings | `{ key, label, fields: ["subject", …] }` |
-| `settings.email_template_reset` | "Email template reset" | settings | `{ key, label }` |
-| `election.email_template_update` | "Election email text updated" | election | `{ key, label, fields }`, with `electionId` set, so it shows on the election's Activity tab |
-| `election.email_template_reset` | "Election email text reset" | election | `{ key, label }` |
+| `settings.email_template_update` | "Email template updated" | settings | `{ template, templateLabel, fields: ["subject", …] }` |
+| `settings.email_template_reset` | "Email template reset" | settings | `{ template, templateLabel, fields }` |
+| `election.email_template_update` | "Election email text updated" | settings | `{ template, templateLabel, fields }`, with `electionId` set, so it shows on the election's Activity tab |
+| `election.email_template_reset` | "Election email text reset" | settings | `{ template, templateLabel, fields }` |
+
+(The category column is the Activity filter group: lifecycle, email or settings. Election member changes are in settings too.) Nothing is logged when a save or reset changes nothing.
 
 The actor is recorded as usual. The text itself isn't logged: it can be long, and the current values are one click away.
 
@@ -476,7 +479,7 @@ The actor is recorded as usual. The text itself isn't logged: it can be long, an
     - The editor at desktop and at 390 px.
     - Chip insertion at the cursor.
     - The unsaved-changes guard.
-    - The Settings form shows **Edit email text →** and no longer shows the old fields.
+    - The Settings form links to the **Emails tab →** and no longer shows the old fields.
 
 Checks before each commit, as usual: `prisma generate`, `tsc`, `lint` (34 warnings, none new), `npm test`.
 
@@ -511,8 +514,8 @@ Checks before each commit, as usual: `prisma generate`, `tsc`, `lint` (34 warnin
    - §3 migrates them into each affected template, so existing elections keep sending what they send now.
 6. **"Byte-identical" holds for untouched templates only.**
    - Byte-identical: elections with no custom subject, message or footer. Also any template saved back to the built-in wording.
-   - Visually identical but not byte-identical: migrated elections (a few pixels of spacing) and anything customized (no bold on the title and date).
-   - I don't think a markup rule for bold is worth it.
+   - Visually identical but not byte-identical: migrated elections (a few pixels of spacing) and anything customized.
+   - (Bold was then requested at review and is implemented; see §8.)
 7. **`{{org_name}}` isn't in today's voter wording.** I've included it because the brief lists it. Drop it if you meant only what the defaults use.
 8. **Where the migration runs.**
    - Running it from `instrumentation.ts` instead of `docker-entrypoint.sh` breaks the documented convention. If you prefer the entrypoint, it becomes a post-`db push` SQL step, and restore needs its own TypeScript copy of the mapping.
@@ -528,3 +531,28 @@ Checks before each commit, as usual: `prisma generate`, `tsc`, `lint` (34 warnin
 
 - **The results email escapes the election title twice.** `buildResultsHtml` does `const title = escapeHtml(p.electionTitle)` and later `${escapeHtml(title)}`, so "A & B" arrives as "A &amp;amp; B" and shows as "A &amp; B". Upstream has the same code. It should be an upstream-fix commit with an `UPSTREAM-PRS.md` entry. The template change fixes it for customized text anyway, because the title then goes through `fillPlaceholders`.
 - **The receipt code box uses `oklch(0.85 0.05 255)` for its border** (`buildBallotReceiptEmailHtml`), against the hex-only rule for emails. Clients that don't support oklch drop the border. It's a one-line fix with a hex value; it's also an upstream candidate.
+
+---
+
+## 8. As built: decisions at review and differences from the above
+
+Decisions from the review of this document:
+
+1. Election wording is editable in every status except archived, the invitation included. The Emails tab says that changes apply to emails sent from now on, plus "Emails already sent aren't changed." once voting has started. Each save that changes something is logged.
+2. Headings and security notices stay locked.
+3. `{{org_name}}` stays.
+4. The migration runs from `instrumentation.ts`; CLAUDE.md says where one-off data migrations go.
+5. All 10 voter emails are templates.
+6. **Bold placeholders.** In customized intro and closing text, `{{election_title}}` and `{{closing_time}}` render as `<strong style="color:#1d2338;">`, as the built-in wording does. The review wrote `{{closes_at}}`; the placeholder is `{{closing_time}}`, as in §2. Renaming it is a one-line change in `lib/emailTemplates.ts` (plus the built-in texts) if wanted.
+7. The two bugs from "Found while reading" are fixed in their own commits and listed in `UPSTREAM-PRS.md` (items 10 and 11).
+
+Where the build differs from §3–§4:
+
+- **Rendering.** Builders get a `Wording` (subject, intro HTML, closing HTML; `null` = built-in) from `voterWording()`. Text that equals the built-in wording renders as the built-in wherever it is stored, so saving the default back is byte-identical.
+- **Invitation intro.** The built-in intro is "Hi {{voter_name}}," then the body. The first paragraph goes in the greeting slot and the rest in the old custom-message row, so a migrated invitation is byte-identical to today's.
+- **Receipt and ballot replaced:** the closing is appended after `<br><br>` in the privacy-note cell, like the footer elsewhere, not in a new row.
+- **Emptied closings** drop their row in the first reminder, results and voting postponed emails.
+- **First reminder, migrated:** the footer now sits in its own paragraph after "Already voted?…" instead of after `<br><br>`. It looks the same; it is the only migrated email that is not byte-identical.
+- **Payload.** `sendBallotInvitation` resolves wording from `payload.templateElectionId` (the election id, also set on test sends). The old `emailSubject`/`emailMessage`/`emailFooter` payload fields are unused and marked deprecated; the columns stay until a later cleanup.
+- **Removed components.** `EmailPreviewDialog` and `ElectionTestEmailButton` had no other users. The old `POST /api/elections/[id]/invite/test` route still exists and now sends the template wording; nothing in the UI calls it.
+- **Commit order:** design doc; golden recordings of today's emails; the two bug fixes; keys, built-in wording, storage and resolution; startup migration and backup; recordings of migrated elections; one commit per template (invitation, reminders, results, receipt and replaced, recast, postponed, extended, fresh link); API; UI.
