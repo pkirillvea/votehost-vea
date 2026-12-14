@@ -37,6 +37,10 @@ export type ActivityAction =
   | "election.images_purged"
   | "election.enter_review"    // write-in elections park here between close and finalize
   | "election.finalize"        // admin seals tally hash and completes after write-in review
+  | "election.member_add"      // staff account given access to this election
+  | "election.member_remove"
+  | "election.member_role_change"
+  | "election.viewer_invite"   // new viewer account created for this election
   | "ballot.replaced"          // voter replaced their ballot using a receipt code
   | "writein.merge"            // admin maps raw write-in text → canonical candidate label
   | "writein.unmerge"          // admin removes a merge mapping

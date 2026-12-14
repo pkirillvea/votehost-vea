@@ -601,6 +601,9 @@ export async function sendBallotInvitation(payload: Payload, mode: EmailMode = "
 export type AdminInvitePayload = {
   recipientEmail: string
   setupLink: string
+  // Set when the account is created for one election (People tab / election creation).
+  electionTitle?: string
+  invitedBy?: "administrator" | "organizer"
 }
 
 function buildAdminInviteHtml(p: AdminInvitePayload, branding: ResolvedBranding): string {
@@ -611,7 +614,7 @@ function buildAdminInviteHtml(p: AdminInvitePayload, branding: ResolvedBranding)
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">You've been added to ${BRAND_NAME}</h1>
       <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
-        An administrator has created an account for <strong style="color:${C.ink};">${email}</strong> on <strong style="color:${C.ink};">${BRAND_NAME}</strong>.
+        An ${p.invitedBy ?? "administrator"} has created an account for <strong style="color:${C.ink};">${email}</strong> on <strong style="color:${C.ink};">${BRAND_NAME}</strong>${p.electionTitle ? ` with access to <strong style="color:${C.ink};">${escapeHtml(p.electionTitle)}</strong>` : ""}.
         Click below to choose a password and finish setting up your account.
       </p>
     </td></tr>
@@ -740,6 +743,33 @@ export async function sendAdminInvite(payload: AdminInvitePayload): Promise<{ er
     `You've been added to ${BRAND_NAME} — set up your account`,
     buildAdminInviteHtml(payload, branding),
   )
+}
+
+/** An existing staff account was given access to an election. */
+export async function sendElectionAccessGranted(payload: {
+  recipientEmail: string
+  electionTitle: string
+  electionLink: string
+  role: "ORGANIZER" | "VIEWER"
+}): Promise<{ error: string | null }> {
+  const branding = await getResolvedBranding()
+  const config = await getAllEmailConfig()
+  const title = escapeHtml(payload.electionTitle)
+  const link = escapeHtml(payload.electionLink)
+  const what = payload.role === "ORGANIZER" ? "help run" : "view"
+  const html = emailWrapper(`
+    ${brandRow(branding)}
+    <tr><td style="padding:24px 32px 14px;">
+      <h1 style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">You've been added to ${title}</h1>
+      <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
+        You can now ${what} <strong style="color:${C.ink};">${title}</strong> on ${BRAND_NAME}. Sign in with your existing account.
+      </p>
+    </td></tr>
+    <tr><td style="padding:0 32px 28px;">
+      <a href="${link}" style="display:inline-block;background:${C.accent};color:#ffffff;text-decoration:none;padding:14px 28px;border-radius:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;font-weight:500;">Open the election →</a>
+    </td></tr>
+  `)
+  return sendRawEmail(config, payload.recipientEmail, `You've been added to ${payload.electionTitle}`, html)
 }
 
 export async function sendPasswordResetLink(payload: {
