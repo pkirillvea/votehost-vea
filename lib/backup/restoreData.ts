@@ -3,6 +3,7 @@ import { storableReceipts, storableVotes } from "@/lib/ballotRows"
 import { BRAND_NAME } from "@/lib/branding"
 import { CURRENT_SCHEMA_VERSION, SUPPORTED_SCHEMA_VERSIONS, type BackupCounts, type BackupType } from "./format"
 import type { BackupData } from "./dumpData"
+import { LEGACY_MIGRATION_MARKER, legacyOverrideRows } from "@/lib/emailTemplateStore"
 import { rewriteBallotRowsSafely } from "@/lib/rewriteBallotRows"
 import { electionsToRewriteAfterRestore } from "./restoreRewrite"
 
@@ -52,6 +53,12 @@ export async function restoreDatabase(
   const adminUsers = data.adminUsers?.map((u) =>
     preMembership ? { ...u, global: u.role === "ORGANIZER" || u.role === "VIEWER" } : u,
   )
+
+  // Schema v1–v5 archives predate editable email wording: build each election's
+  // overrides from its old subject/intro/footer, exactly as the upgrade does.
+  // Read from the archive rows, so this keeps working once those columns are gone.
+  const emailTemplates =
+    Number(schemaVersion) < 6 ? legacyOverrideRows(elections) : (data.electionEmailTemplates ?? [])
 
   let membersSkipped = 0
 
@@ -125,6 +132,20 @@ export async function restoreDatabase(
         await tx.electionMember.createMany({ data: members })
       }
     }
+
+    // ElectionEmailTemplate FKs Election only. (Old rows went with election.deleteMany.)
+    if (emailTemplates.length > 0) {
+      await tx.electionEmailTemplate.createMany({ data: emailTemplates })
+    }
+    // A full restore replaced the Setting table. The archive's elections are already
+    // migrated (above, or before the backup), so mark the upgrade done: otherwise the
+    // next start would copy the old fields again and undo any later Reset.
+    if (type === "full") {
+      await tx.setting.createMany({
+        data: [{ key: LEGACY_MIGRATION_MARKER, value: new Date().toISOString() }],
+        skipDuplicates: true,
+      })
+    }
   })
 
   let ballotRewritesFailed = 0
@@ -143,6 +164,7 @@ export async function restoreDatabase(
     writeInMerges: data.writeInMerges?.length ?? 0,
     electionMembers: (data.electionMembers?.length ?? 0) - membersSkipped,
     electionMembersSkipped: membersSkipped,
+    electionEmailTemplates: emailTemplates.length,
     ballotRewrites: rewriteAfter.length,
     ballotRewritesFailed,
   }

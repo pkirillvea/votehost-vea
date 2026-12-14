@@ -6,6 +6,7 @@ import type {
   BallotReceipt,
   Election,
   ElectionMember,
+  ElectionEmailTemplate,
   Question,
   Option,
   Voter,
@@ -27,12 +28,14 @@ export type BackupData = {
   writeInMerges: WriteInMerge[]
   // Added in schema v5 — included in both backup types.
   electionMembers?: ElectionMember[]
+  // Added in schema v6 — included in both backup types.
+  electionEmailTemplates?: ElectionEmailTemplate[]
 }
 
 export async function dumpDatabase(
   type: BackupType,
 ): Promise<{ data: BackupData; counts: BackupCounts }> {
-  const [elections, questions, options, voters, votes, ballotReceipts, writeInMerges, electionMembers] =
+  const [elections, questions, options, voters, votes, ballotReceipts, writeInMerges, electionMembers, electionEmailTemplates] =
     await Promise.all([
       db.election.findMany(),
       db.question.findMany(),
@@ -42,6 +45,7 @@ export async function dumpDatabase(
       db.ballotReceipt.findMany(),
       db.writeInMerge.findMany(),
       db.electionMember.findMany(),
+      db.electionEmailTemplate.findMany(),
     ])
 
   // Ballot rows go out with no time and in random-key order, never insertion
@@ -50,7 +54,7 @@ export async function dumpDatabase(
     elections, questions, options, voters,
     votes: storableVotes(votes),
     ballotReceipts: storableReceipts(ballotReceipts),
-    writeInMerges, electionMembers,
+    writeInMerges, electionMembers, electionEmailTemplates,
   }
   const counts: BackupCounts = {
     elections: elections.length,
@@ -61,6 +65,7 @@ export async function dumpDatabase(
     ballotReceipts: ballotReceipts.length,
     writeInMerges: writeInMerges.length,
     electionMembers: electionMembers.length,
+    electionEmailTemplates: electionEmailTemplates.length,
   }
 
   if (type === "full") {

@@ -36,7 +36,8 @@ Playwright is used for clicking through the UI headlessly. It is not a project d
 ## Schema
 - The container runs `prisma db push --accept-data-loss` on start. `prisma/migrations` is historical, so keep schema changes additive.
 - Tables included in backups are listed explicitly in `lib/backup/dumpData.ts`.
-- `docker-entrypoint.sh` runs one-off data migrations before `db push`. Running `npm run dev` against an existing database skips them. For per-election permissions, existing organizers and viewers must be marked global, or they lose access: `UPDATE "AdminUser" SET "global" = true WHERE role IN ('ORGANIZER','VIEWER');` (run once, right after the first `db push` that adds the column).
+- One-off data migrations that restore also needs (because older backup archives carry the old shape) live in `lib/startupMigrations.ts`, which `instrumentation.ts` runs at server start, in production and under `npm run dev`. Each is idempotent, guarded by its own `Setting` marker, and restore applies the same function to older archives. Example: the old per-election email subject/intro/footer becoming email-template overrides.
+- `docker-entrypoint.sh` is for schema and environment work that must happen before `db push` (renames, backfills of columns `db push` would otherwise drop or default). Running `npm run dev` against an existing database skips it. For per-election permissions, existing organizers and viewers must be marked global, or they lose access: `UPDATE "AdminUser" SET "global" = true WHERE role IN ('ORGANIZER','VIEWER');` (run once, right after the first `db push` that adds the column).
 
 ## Conventions
 - Gate admin API routes with `requireRole("ORGANIZER" | "ADMIN" | ...)` from `lib/auth`. Routes and pages under `/elections/[id]` use `requireElectionAccess` / `requireElectionPageAccess` from `lib/electionAccess`, and election lists use `electionScopeWhere`; `npm test` fails if one is missing (`lib/electionAccessCoverage.test.ts`).
