@@ -1,12 +1,11 @@
 import { redirect, notFound } from "next/navigation"
-import { requireRole } from "@/lib/auth"
+import { requireElectionPageAccess } from "@/lib/electionAccess"
 import { db } from "@/lib/db"
 import WriteInReviewPanel from "@/components/admin/WriteInReviewPanel"
 
 export default async function ReviewPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const session = await requireRole("ADMIN")
-  if (!session) redirect("/login")
+  await requireElectionPageAccess(id, "ADMIN")
 
   const election = await db.election.findUnique({
     where: { id },

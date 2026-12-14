@@ -1,6 +1,6 @@
-import { redirect, notFound } from "next/navigation"
+import { notFound } from "next/navigation"
 import { db } from "@/lib/db"
-import { requireRole } from "@/lib/auth"
+import { requireElectionPageAccess } from "@/lib/electionAccess"
 import BallotBuilder from "@/components/admin/BallotBuilder"
 import BallotLockBanner from "@/components/admin/BallotLockBanner"
 import ElectionTabs from "@/components/admin/ElectionTabs"
@@ -8,8 +8,7 @@ import { GuardLink } from "@/components/admin/UnsavedChangesGuard"
 
 export default async function BallotPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const session = await requireRole("ORGANIZER")
-  if (!session) redirect(`/elections/${id}/results`)
+  await requireElectionPageAccess(id, "ORGANIZER")
 
   const election = await db.election.findUnique({
     where: { id },

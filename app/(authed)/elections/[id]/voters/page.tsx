@@ -1,6 +1,6 @@
-import { redirect, notFound } from "next/navigation"
+import { notFound } from "next/navigation"
 import { db } from "@/lib/db"
-import { requireRole } from "@/lib/auth"
+import { requireElectionPageAccess } from "@/lib/electionAccess"
 import VoterManager from "@/components/admin/VoterManager"
 import RemindersPanel from "@/components/admin/RemindersPanel"
 import { getReminderStatus } from "@/lib/reminderStatus"
@@ -10,8 +10,7 @@ import { GuardLink } from "@/components/admin/UnsavedChangesGuard"
 
 export default async function VotersPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const session = await requireRole("ORGANIZER")
-  if (!session) redirect(`/elections/${id}/results`)
+  await requireElectionPageAccess(id, "ORGANIZER")
 
   const election = await db.election.findUnique({
     where: { id },

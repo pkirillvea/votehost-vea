@@ -1,15 +1,14 @@
 export const runtime = "nodejs"
 
-import { requireRole } from "@/lib/auth"
 import { db } from "@/lib/db"
 import { exportFilename } from "@/lib/exportData"
 import { getResultsForElection } from "@/lib/results"
+import { requireElectionAccess } from "@/lib/electionAccess"
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await requireRole("VIEWER")
-  if (!session) return new Response("Forbidden", { status: 403 })
-
   const { id } = await params
+  const gate = await requireElectionAccess(id, "VIEWER")
+  if (!gate.ok) return gate.response
 
   const election = await db.election.findUnique({
     where: { id },

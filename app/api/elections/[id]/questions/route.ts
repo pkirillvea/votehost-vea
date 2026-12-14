@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server"
-import { getSession, requireRole } from "@/lib/auth"
 import { db } from "@/lib/db"
 import { QuestionSchema, OptionSchema } from "@/lib/validations"
 import { recordActivity } from "@/lib/recordActivity"
 import { z } from "zod"
+import { requireElectionAccess } from "@/lib/electionAccess"
 
 const BallotSchema = z.array(
   QuestionSchema.extend({
@@ -17,10 +17,10 @@ const BallotSchema = z.array(
 )
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await getSession()
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-
   const { id } = await params
+  const gate = await requireElectionAccess(id, "VIEWER")
+  if (!gate.ok) return gate.response
+
   const questions = await db.question.findMany({
     where: { electionId: id },
     include: { options: { orderBy: { order: "asc" } } },
@@ -30,10 +30,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 }
 
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await requireRole("ORGANIZER")
-  if (!session) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-
   const { id: electionId } = await params
+  const gate = await requireElectionAccess(electionId, "ORGANIZER")
+  if (!gate.ok) return gate.response
+  const session = gate.access.session
 
   const electionCheck = await db.election.findUnique({ where: { id: electionId }, select: { firstVoteAt: true } })
   if (!electionCheck) return NextResponse.json({ error: "Not found" }, { status: 404 })

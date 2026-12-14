@@ -20,7 +20,7 @@ function walk(dir: string, name: string): string[] {
   return out
 }
 
-const ACCESS_CALL = /\b(requireElectionAccess|getElectionAccess)\(/
+const ACCESS_CALL = /\b(requireElectionAccess|getElectionAccess|requireElectionPageAccess)\(/
 
 const scoped = [
   ...walk(join(ROOT, "app/api/elections/[id]"), "route.ts"),

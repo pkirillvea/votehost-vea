@@ -1,18 +1,17 @@
 export const dynamic = "force-dynamic"
 
 import { NextResponse } from "next/server"
-import { requireRole } from "@/lib/auth"
 import { csrfCheck } from "@/lib/csrf"
 import { db } from "@/lib/db"
 import { requestStop } from "@/lib/activationProgress"
+import { requireElectionAccess } from "@/lib/electionAccess"
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const csrf = csrfCheck(req)
   if (csrf) return csrf
-  const session = await requireRole("ORGANIZER")
-  if (!session) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-
   const { id: electionId } = await params
+  const gate = await requireElectionAccess(electionId, "ORGANIZER")
+  if (!gate.ok) return gate.response
 
   const election = await db.election.findUnique({
     where: { id: electionId },

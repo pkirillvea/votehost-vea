@@ -1,18 +1,18 @@
 import { NextResponse } from "next/server"
-import { requireRole } from "@/lib/auth"
 import { db } from "@/lib/db"
 import { rateLimit, rateLimitResponse } from "@/lib/rateLimit"
 import { sendOneInvite } from "@/lib/voterInvite"
 import { recordActivity } from "@/lib/recordActivity"
+import { requireElectionAccess } from "@/lib/electionAccess"
 
 export async function POST(
   _req: Request,
   { params }: { params: Promise<{ id: string; voterId: string }> }
 ) {
-  const session = await requireRole("ORGANIZER")
-  if (!session) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-
   const { id: electionId, voterId } = await params
+  const gate = await requireElectionAccess(electionId, "ORGANIZER")
+  if (!gate.ok) return gate.response
+  const session = gate.access.session
 
   const rlVoter = rateLimit(`invite:voter:${voterId}`, { limit: 1, windowMs: 5 * 60_000 })
   if (!rlVoter.ok) return rateLimitResponse(rlVoter.resetAt)

@@ -2,6 +2,7 @@ import { db } from "./db"
 import { computeTallyHash } from "./verification"
 import { groupBallots, runIRV, runSTV } from "./tally/rankedChoice"
 import type { Question, Option, Vote } from "./generated/prisma/client"
+import { canSeeTally, type AccessVia, type ElectionRole } from "./electionAccessRules"
 
 type QuestionWithOptions = Question & { options: Option[] }
 
@@ -257,3 +258,20 @@ export async function getResultsForElection(electionId: string) {
 }
 
 export type ElectionResults = Awaited<ReturnType<typeof getResultsForElection>>
+
+/**
+ * Results as this caller may see them. Election-assigned viewers get turnout and
+ * quorum only until the election is COMPLETED (canSeeTally); `tallyHidden` tells
+ * the UI to show "results are published when voting closes" instead.
+ */
+export async function getResultsForAccess(
+  electionId: string,
+  access: { role: ElectionRole; via: AccessVia },
+): Promise<ElectionResults & { tallyHidden: boolean }> {
+  const [results, election] = await Promise.all([
+    getResultsForElection(electionId),
+    db.election.findUnique({ where: { id: electionId }, select: { status: true } }),
+  ])
+  if (election && canSeeTally(access, election.status)) return { ...results, tallyHidden: false }
+  return { ...results, questions: [], tallyHash: null, tallyHashSetAt: null, tallyHidden: true }
+}

@@ -3,13 +3,13 @@ export const runtime = "nodejs"
 import PDFDocument from "pdfkit"
 import { BRAND_NAME } from "@/lib/branding"
 import SVGtoPDF from "svg-to-pdfkit"
-import { requireRole } from "@/lib/auth"
 import { loadExportData, exportFilename } from "@/lib/exportData"
 import type { ExportData } from "@/lib/exportData"
 import { getDisplayTimeZone } from "@/lib/timezone"
 import { getResolvedBranding } from "@/lib/systemBranding"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
+import { requireElectionAccess } from "@/lib/electionAccess"
 
 const UPLOADS_DIR = join(process.cwd(), "public", "uploads")
 const UPLOAD_NAME = /^[a-f0-9-]+\.(jpg|png)$/i
@@ -289,10 +289,10 @@ function applyPageDecorations(doc: PDFKit.PDFDocument, generatedOn: string, tall
 }
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await requireRole("VIEWER")
-  if (!session) return new Response("Forbidden", { status: 403 })
-
   const { id } = await params
+  const gate = await requireElectionAccess(id, "VIEWER")
+  if (!gate.ok) return gate.response
+
   const [data, tz] = await Promise.all([loadExportData(id), getDisplayTimeZone()])
   if (!data) return new Response("Not found or election not completed", { status: 404 })
 

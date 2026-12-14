@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server"
-import { requireRole } from "@/lib/auth"
 import { db } from "@/lib/db"
 import { z } from "zod"
 import { csrfCheck } from "@/lib/csrf"
 import { recordActivity } from "@/lib/recordActivity"
+import { requireElectionAccess } from "@/lib/electionAccess"
 
 const PatchVoterSchema = z.object({ weight: z.number().int().min(1) })
 
@@ -14,10 +14,10 @@ export async function PATCH(
   const csrf = csrfCheck(req)
   if (csrf) return csrf
 
-  const session = await requireRole("ORGANIZER")
-  if (!session) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-
   const { id: electionId, voterId } = await params
+  const gate = await requireElectionAccess(electionId, "ORGANIZER")
+  if (!gate.ok) return gate.response
+  const session = gate.access.session
 
   const body = await req.json().catch(() => null)
   const parsed = PatchVoterSchema.safeParse(body)
@@ -53,10 +53,10 @@ export async function DELETE(
 ) {
   const csrf = csrfCheck(req)
   if (csrf) return csrf
-  const session = await requireRole("ORGANIZER")
-  if (!session) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-
   const { id: electionId, voterId } = await params
+  const gate = await requireElectionAccess(electionId, "ORGANIZER")
+  if (!gate.ok) return gate.response
+  const session = gate.access.session
 
   const voter = await db.voter.findUnique({ where: { id: voterId }, include: { election: true } })
   if (!voter || voter.electionId !== electionId) {

@@ -1,16 +1,16 @@
 import { NextResponse } from "next/server"
-import { requireRole } from "@/lib/auth"
 import { db } from "@/lib/db"
 import { VotersSchema } from "@/lib/validations"
 import { csrfCheck } from "@/lib/csrf"
 import { rateLimit, rateLimitResponse } from "@/lib/rateLimit"
 import { recordActivity } from "@/lib/recordActivity"
+import { requireElectionAccess } from "@/lib/electionAccess"
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await requireRole("ORGANIZER")
-  if (!session) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-
   const { id } = await params
+  const gate = await requireElectionAccess(id, "ORGANIZER")
+  if (!gate.ok) return gate.response
+
   const voters = await db.voter.findMany({
     where: { electionId: id },
     orderBy: { name: "asc" },
@@ -22,10 +22,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const csrf = csrfCheck(req)
   if (csrf) return csrf
 
-  const session = await requireRole("ORGANIZER")
-  if (!session) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-
   const { id: electionId } = await params
+  const gate = await requireElectionAccess(electionId, "ORGANIZER")
+  if (!gate.ok) return gate.response
+  const session = gate.access.session
 
   if (session.role !== "ADMIN") {
     const rl = rateLimit(`voters-import:election:${electionId}`, { limit: 100, windowMs: 3_600_000 })

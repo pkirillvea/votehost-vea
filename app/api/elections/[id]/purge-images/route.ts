@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server"
-import { requireRole } from "@/lib/auth"
 import { purgeElectionImages } from "@/lib/imageRetention"
 import { db } from "@/lib/db"
+import { requireElectionAccess } from "@/lib/electionAccess"
 
 export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await requireRole("ORGANIZER")
-  if (!session) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-
   const { id } = await params
+  const gate = await requireElectionAccess(id, "ORGANIZER")
+  if (!gate.ok) return gate.response
+
   const election = await db.election.findUnique({ where: { id }, select: { id: true, status: true } })
   if (!election) return NextResponse.json({ error: "Not found" }, { status: 404 })
 

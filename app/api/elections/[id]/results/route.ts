@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server"
-import { getSession } from "@/lib/auth"
-import { getResultsForElection } from "@/lib/results"
+import { getResultsForAccess } from "@/lib/results"
+import { requireElectionAccess } from "@/lib/electionAccess"
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await getSession()
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-
   const { id } = await params
-  const results = await getResultsForElection(id)
+  const gate = await requireElectionAccess(id, "VIEWER")
+  if (!gate.ok) return gate.response
+
+  const results = await getResultsForAccess(id, gate.access)
   return NextResponse.json(results)
 }

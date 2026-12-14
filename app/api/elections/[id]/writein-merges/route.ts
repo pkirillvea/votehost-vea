@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server"
-import { requireRole } from "@/lib/auth"
 import { csrfCheck } from "@/lib/csrf"
 import { db } from "@/lib/db"
 import { recordActivity } from "@/lib/recordActivity"
 import { z } from "zod"
+import { requireElectionAccess } from "@/lib/electionAccess"
 
 /**
  * GET /api/elections/[id]/writein-merges
@@ -11,10 +11,9 @@ import { z } from "zod"
  * by exact text with counts) and any existing canonical merge mappings.
  */
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await requireRole("ADMIN")
-  if (!session) return NextResponse.json({ error: "Forbidden — ADMIN role required" }, { status: 403 })
-
   const { id } = await params
+  const gate = await requireElectionAccess(id, "ADMIN")
+  if (!gate.ok) return gate.response
 
   const election = await db.election.findUnique({
     where: { id },
@@ -91,10 +90,11 @@ const MergeBody = z.object({
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const csrf = csrfCheck(req)
   if (csrf) return csrf
-  const session = await requireRole("ADMIN")
-  if (!session) return NextResponse.json({ error: "Forbidden — ADMIN role required" }, { status: 403 })
-
   const { id } = await params
+  const gate = await requireElectionAccess(id, "ADMIN")
+  if (!gate.ok) return gate.response
+  const session = gate.access.session
+
   const body = await req.json().catch(() => null)
   const parsed = MergeBody.safeParse(body)
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues }, { status: 400 })
@@ -165,10 +165,11 @@ const UnmergeBody = z.object({
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const csrf = csrfCheck(req)
   if (csrf) return csrf
-  const session = await requireRole("ADMIN")
-  if (!session) return NextResponse.json({ error: "Forbidden — ADMIN role required" }, { status: 403 })
-
   const { id } = await params
+  const gate = await requireElectionAccess(id, "ADMIN")
+  if (!gate.ok) return gate.response
+  const session = gate.access.session
+
   const body = await req.json().catch(() => null)
   const parsed = UnmergeBody.safeParse(body)
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues }, { status: 400 })

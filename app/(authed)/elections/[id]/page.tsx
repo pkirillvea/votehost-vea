@@ -1,9 +1,10 @@
 export const dynamic = "force-dynamic"
 
-import { redirect, notFound } from "next/navigation"
+import { notFound } from "next/navigation"
 import { getSystemBranding } from "@/lib/systemBranding"
 import { db } from "@/lib/db"
-import { requireRole } from "@/lib/auth"
+import { requireElectionPageAccess } from "@/lib/electionAccess"
+import { canDeleteElection } from "@/lib/electionAccessRules"
 import ElectionForm from "@/components/admin/ElectionForm"
 import ElectionTabs from "@/components/admin/ElectionTabs"
 import BallotLockBanner from "@/components/admin/BallotLockBanner"
@@ -19,9 +20,8 @@ import { electionHasWriteIns } from "@/lib/writeIn"
 import { contestedQuestionWhere } from "@/lib/canActivate"
 
 export default async function EditElectionPage({ params }: { params: Promise<{ id: string }> }) {
-  const session = await requireRole("ORGANIZER")
   const { id } = await params
-  if (!session) redirect(`/elections/${id}/results`)
+  const access = await requireElectionPageAccess(id, "ORGANIZER")
 
   await autoCompleteElections()
   const election = await db.election.findUnique({
@@ -166,7 +166,7 @@ export default async function EditElectionPage({ params }: { params: Promise<{ i
           {canDiscard && (
             <DiscardBallotButton electionId={id} electionTitle={election.title} votedCount={election._count.voters} />
           )}
-          <DeleteElectionButton id={id} title={election.title} role={session.role} archived={election.archived} status={election.status} />
+          <DeleteElectionButton id={id} title={election.title} canDelete={canDeleteElection(access, election)} archived={election.archived} status={election.status} />
         </div>
       </div>
     </div>

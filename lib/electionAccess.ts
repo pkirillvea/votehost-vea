@@ -1,5 +1,6 @@
 import { cache } from "react"
 import { NextResponse } from "next/server"
+import { notFound, redirect } from "next/navigation"
 import { db } from "@/lib/db"
 import { getSession, type SessionPayload } from "@/lib/auth"
 import type { Prisma } from "@/lib/generated/prisma/client"
@@ -53,6 +54,23 @@ export async function requireElectionAccess(
     return { ok: false, response: NextResponse.json({ error: "Forbidden" }, { status: 403 }) }
   }
   return { ok: true, access }
+}
+
+/**
+ * Page guard for /elections/[id]/…: no session → /login; no access → 404 page;
+ * a member below `min` → `belowMin` (the results tab by default, as before).
+ */
+export async function requireElectionPageAccess(
+  electionId: string,
+  min: ElectionRole,
+  belowMin = `/elections/${electionId}/results`,
+): Promise<ElectionAccess> {
+  const session = await getSession()
+  if (!session) redirect("/login")
+  const access = await getElectionAccess(electionId)
+  if (!access) notFound()
+  if (!atLeast(access.role, min)) redirect(belowMin)
+  return access
 }
 
 /** Prisma filter limiting an election list to what the session may see. */

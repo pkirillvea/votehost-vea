@@ -19,13 +19,13 @@ export const runtime = "nodejs"
  */
 
 import { PassThrough } from "node:stream"
-import { requireRole } from "@/lib/auth"
 import { db } from "@/lib/db"
 import { getResultsForElection } from "@/lib/results"
 import { groupBallots } from "@/lib/tally/rankedChoice"
 import { slugifyTitle } from "@/lib/exportData"
 import { getDisplayTimeZone, formatDateSlugInTz } from "@/lib/timezone"
 import type { Vote } from "@/lib/generated/prisma/client"
+import { requireElectionAccess } from "@/lib/electionAccess"
 
 // ─── BLT builder ─────────────────────────────────────────────────────────────
 
@@ -118,10 +118,9 @@ async function buildZip(entries: ZipEntry[]): Promise<Buffer> {
 // ─── Route ───────────────────────────────────────────────────────────────────
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await requireRole("VIEWER")
-  if (!session) return new Response("Forbidden", { status: 403 })
-
   const { id } = await params
+  const gate = await requireElectionAccess(id, "VIEWER")
+  if (!gate.ok) return gate.response
 
   const [electionResults, questions, votes, writeInMergeRows, tz] = await Promise.all([
     getResultsForElection(id),

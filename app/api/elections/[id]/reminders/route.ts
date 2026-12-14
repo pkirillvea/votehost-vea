@@ -1,20 +1,21 @@
 export const dynamic = "force-dynamic"
 
 import { NextResponse, after } from "next/server"
-import { requireRole } from "@/lib/auth"
 import { startManualReminder, runManualReminder } from "@/lib/manualReminder"
 import { getReminderStatus } from "@/lib/reminderStatus"
 import { describeManualBlock } from "@/lib/manualReminderRule"
 import { formatClock, formatIn } from "@/lib/formatCountdown"
 import { getDisplayTimeZone } from "@/lib/timezone"
+import { requireElectionAccess } from "@/lib/electionAccess"
 
 // POST: "Send reminder now". Sends the early-reminder template to invited voters
 // who haven't voted, in the background; progress lives on the ManualReminder row.
 export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await requireRole("ORGANIZER")
-  if (!session) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-
   const { id: electionId } = await params
+  const gate = await requireElectionAccess(electionId, "ORGANIZER")
+  if (!gate.ok) return gate.response
+  const session = gate.access.session
+
   const started = await startManualReminder(electionId, session)
 
   if (!started.ok) {
@@ -46,10 +47,10 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
 
 // GET: reminder status for the Reminders panel (polled only while a manual send runs).
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await requireRole("ORGANIZER")
-  if (!session) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-
   const { id: electionId } = await params
+  const gate = await requireElectionAccess(electionId, "ORGANIZER")
+  if (!gate.ok) return gate.response
+
   const status = await getReminderStatus(electionId)
   if (!status) return NextResponse.json({ error: "Election not found" }, { status: 404 })
 

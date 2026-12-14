@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server"
-import { requireRole } from "@/lib/auth"
 import { csrfCheck } from "@/lib/csrf"
 import { db } from "@/lib/db"
 import { computeTallyHash } from "@/lib/verification"
@@ -8,6 +7,7 @@ import { sendElectionCompletedStaffNotice } from "@/lib/email"
 import { getViewerPlusRecipients } from "@/lib/staffRecipients"
 import { recordActivity } from "@/lib/recordActivity"
 import { computeNormalizationManifestHash } from "@/lib/writeIn"
+import { requireElectionAccess } from "@/lib/electionAccess"
 
 /**
  * POST /api/elections/[id]/finalize
@@ -25,10 +25,10 @@ import { computeNormalizationManifestHash } from "@/lib/writeIn"
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const csrf = csrfCheck(req)
   if (csrf) return csrf
-  const session = await requireRole("ADMIN")
-  if (!session) return NextResponse.json({ error: "Forbidden — ADMIN role required" }, { status: 403 })
-
   const { id } = await params
+  const gate = await requireElectionAccess(id, "ADMIN")
+  if (!gate.ok) return gate.response
+  const session = gate.access.session
 
   const election = await db.election.findUnique({
     where: { id },

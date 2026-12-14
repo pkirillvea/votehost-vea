@@ -1,15 +1,14 @@
 export const dynamic = "force-dynamic"
 
 import { NextResponse } from "next/server"
-import { requireRole } from "@/lib/auth"
 import { db } from "@/lib/db"
 import { getProgress } from "@/lib/activationProgress"
+import { requireElectionAccess } from "@/lib/electionAccess"
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await requireRole("ORGANIZER")
-  if (!session) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-
   const { id: electionId } = await params
+  const gate = await requireElectionAccess(electionId, "ORGANIZER")
+  if (!gate.ok) return gate.response
 
   const progress = getProgress(electionId)
 

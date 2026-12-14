@@ -17,16 +17,16 @@ export const runtime = "nodejs"
  */
 
 import Papa from "papaparse"
-import { requireRole } from "@/lib/auth"
 import { db } from "@/lib/db"
 import { exportFilename, csvSafeCell } from "@/lib/exportData"
 import { getDisplayTimeZone } from "@/lib/timezone"
+import { requireElectionAccess } from "@/lib/electionAccess"
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await requireRole("VIEWER")
-  if (!session) return new Response("Forbidden", { status: 403 })
-
   const { id } = await params
+  const gate = await requireElectionAccess(id, "VIEWER")
+  if (!gate.ok) return gate.response
+
   const tz = await getDisplayTimeZone()
 
   const election = await db.election.findUnique({

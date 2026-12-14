@@ -15,24 +15,22 @@ import {
 interface Props {
   id: string
   title: string
-  role: string
+  // Server-computed with canDeleteElection (lib/electionAccessRules.ts)
+  canDelete: boolean
   archived: boolean
   status: string
   returnTo?: string
 }
 
-export default function DeleteElectionButton({ id, title, role, archived, status, returnTo = "/elections" }: Props) {
+export default function DeleteElectionButton({ id, title, canDelete, archived, status, returnTo = "/elections" }: Props) {
   const router = useRouter()
   const [stage, setStage] = useState<"closed" | "warn" | "confirm" | "draft-confirm">("closed")
   const [checked, setChecked] = useState(false)
   const [deleting, setDeleting] = useState(false)
 
   const isDraft = status === "DRAFT"
-  const canDelete =
-    (isDraft && (role === "ORGANIZER" || role === "ADMIN")) ||
-    (!isDraft && archived && role === "ADMIN")
 
-  if (!canDelete) return null
+  if (!canDelete || (!isDraft && !archived)) return null
 
   function openWarn() { setStage(isDraft ? "draft-confirm" : "warn") }
   function goConfirm() { setChecked(false); setStage("confirm") }

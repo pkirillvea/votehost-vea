@@ -1,19 +1,19 @@
 import { NextResponse } from "next/server"
-import { requireRole } from "@/lib/auth"
 import { db } from "@/lib/db"
 import { csrfCheck } from "@/lib/csrf"
 import { sendBallotResetNotices, sendBallotResetAdminNotice } from "@/lib/email"
 import { generateVoterToken } from "@/lib/voterToken"
 import { recordActivity } from "@/lib/recordActivity"
+import { requireElectionAccess } from "@/lib/electionAccess"
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const csrf = csrfCheck(req)
   if (csrf) return csrf
 
-  const session = await requireRole("ORGANIZER")
-  if (!session) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-
   const { id } = await params
+  const gate = await requireElectionAccess(id, "ORGANIZER")
+  if (!gate.ok) return gate.response
+  const session = gate.access.session
 
   const election = await db.election.findUnique({
     where: { id },

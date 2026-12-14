@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server"
 import { unlink } from "node:fs/promises"
 import { join } from "node:path"
-import { getSession, requireRole } from "@/lib/auth"
 import { db } from "@/lib/db"
 import { ElectionBaseSchema, ElectionSchema } from "@/lib/validations"
 import { sendElectionCompletedStaffNotice, sendElectionExtendedNoticeToUnvoted, sendElectionExtendedStaffNotice, sendElectionPendingReviewStaffNotice } from "@/lib/email"
@@ -13,6 +12,8 @@ import { sendElectionResultsEmail } from "@/lib/sendElectionResultsEmail"
 import { recordActivity } from "@/lib/recordActivity"
 import { electionHasWriteIns } from "@/lib/writeIn"
 import { getSystemBrandLogoDeleteUrl } from "@/lib/systemBranding"
+import { requireElectionAccess } from "@/lib/electionAccess"
+import { canDeleteElection } from "@/lib/electionAccessRules"
 
 const UPLOADS_DIR = join(process.cwd(), "public", "uploads")
 
@@ -26,10 +27,10 @@ function unlinkUpload(deleteUrl: string): Promise<void> {
 }
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await getSession()
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-
   const { id } = await params
+  const gate = await requireElectionAccess(id, "VIEWER")
+  if (!gate.ok) return gate.response
+
   const election = await db.election.findUnique({
     where: { id },
     include: {
@@ -44,10 +45,11 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 }
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await requireRole("ORGANIZER")
-  if (!session) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-
   const { id } = await params
+  const gate = await requireElectionAccess(id, "ORGANIZER")
+  if (!gate.ok) return gate.response
+  const session = gate.access.session
+
   const body = await req.json()
   const parsed = ElectionBaseSchema.partial().safeParse(body)
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues }, { status: 400 })
@@ -434,11 +436,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 }
 
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  // Organizers may delete their own Draft elections; only Admins may delete archived elections
-  const session = await requireRole("ORGANIZER")
-  if (!session) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-
+  // Admins: Drafts and archived elections. Global organizers: Drafts. Election-assigned
+  // organizers: none (canDeleteElection).
   const { id } = await params
+  const gate = await requireElectionAccess(id, "ORGANIZER")
+  if (!gate.ok) return gate.response
+  const session = gate.access.session
 
   // Collect hosted-image delete URLs before cascading delete wipes them
   const election = await db.election.findUnique({
@@ -463,10 +466,9 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
         { status: 409 },
       )
     }
-    // Only admins may delete archived (completed) elections
-    if (session.role !== "ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-    }
+  }
+  if (!canDeleteElection(gate.access, election)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 
   await db.election.delete({ where: { id } })

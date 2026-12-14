@@ -1,7 +1,7 @@
-import { redirect, notFound } from "next/navigation"
+import { notFound } from "next/navigation"
 import { db } from "@/lib/db"
-import { requireRole } from "@/lib/auth"
-import { getResultsForElection } from "@/lib/results"
+import { requireElectionPageAccess } from "@/lib/electionAccess"
+import { getResultsForAccess } from "@/lib/results"
 import ResultsDashboard from "@/components/admin/ResultsDashboard"
 import EmailResultsButton from "@/components/admin/EmailResultsButton"
 import ExportResultsButtons from "@/components/admin/ExportResultsButtons"
@@ -18,19 +18,17 @@ const STATUS_STYLE: Record<ElectionStatus, React.CSSProperties> = {
 }
 
 export default async function ResultsPage({ params }: { params: Promise<{ id: string }> }) {
-  const session = await requireRole("VIEWER")
-  if (!session) redirect("/login")
-
   const { id } = await params
+  const access = await requireElectionPageAccess(id, "VIEWER")
   const [election, tz] = await Promise.all([
     db.election.findUnique({ where: { id } }),
     getDisplayTimeZone(),
   ])
   if (!election) notFound()
 
-  const initialData = await getResultsForElection(id)
+  const initialData = await getResultsForAccess(id, access)
 
-  const isViewer = session.role === "VIEWER"
+  const isViewer = access.role === "VIEWER"
 
   const ballotResetByEmail = election.ballotResetById
     ? (await db.adminUser.findUnique({ where: { id: election.ballotResetById }, select: { email: true } }))?.email ?? null
@@ -111,12 +109,32 @@ export default async function ResultsPage({ params }: { params: Promise<{ id: st
           {closedByEmail ? ` by ${closedByEmail}` : ""}.
         </div>
       )}
-      <ResultsDashboard
-        electionId={id}
-        initialData={initialData}
-        endsAt={election.endsAt?.toISOString()}
-        electionStatus={election.status}
-      />
+      {initialData.tallyHidden ? (
+        // Election-assigned viewers before close: turnout only, no tallies (canSeeTally).
+        <div
+          className="bg-vh-surface rounded-[14px] p-6"
+          style={{ border: "1px solid var(--vh-line)" }}
+        >
+          <p className="text-[15px] font-medium mb-1">
+            {initialData.votedCount} of {initialData.totalVoters} voter{initialData.totalVoters !== 1 ? "s" : ""} have voted
+            {initialData.totalVoters > 0 ? ` (${Math.round((initialData.votedCount / initialData.totalVoters) * 100)}%)` : ""}
+          </p>
+          <p className="text-[13.5px]" style={{ color: "var(--vh-muted)" }}>
+            {election.status === "PENDING_REVIEW"
+              ? "Results are published after write-in review."
+              : election.status === "DRAFT"
+                ? "Voting hasn't started yet."
+                : "Results are published when voting closes."}
+          </p>
+        </div>
+      ) : (
+        <ResultsDashboard
+          electionId={id}
+          initialData={initialData}
+          endsAt={election.endsAt?.toISOString()}
+          electionStatus={election.status}
+        />
+      )}
     </div>
   )
 }

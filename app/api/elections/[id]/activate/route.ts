@@ -1,5 +1,4 @@
 import { NextResponse, after } from "next/server"
-import { requireRole } from "@/lib/auth"
 import { db } from "@/lib/db"
 import { canActivate, CANNOT_ACTIVATE_MESSAGES, contestedQuestionWhere } from "@/lib/canActivate"
 import { sendBallotInvitationsToUninvited } from "@/lib/sendBallotInvitationsToUninvited"
@@ -7,12 +6,13 @@ import { startProgress, recordSent, recordFailed, finishProgress } from "@/lib/a
 import { recordActivity } from "@/lib/recordActivity"
 import { sendElectionStartedStaffNotice } from "@/lib/email"
 import { getViewerPlusRecipients } from "@/lib/staffRecipients"
+import { requireElectionAccess } from "@/lib/electionAccess"
 
 export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await requireRole("ORGANIZER")
-  if (!session) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-
   const { id: electionId } = await params
+  const gate = await requireElectionAccess(electionId, "ORGANIZER")
+  if (!gate.ok) return gate.response
+  const session = gate.access.session
 
   const election = await db.election.findUnique({
     where: { id: electionId },
