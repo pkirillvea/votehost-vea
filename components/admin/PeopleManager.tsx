@@ -17,6 +17,10 @@ type Outcome = "new" | "assignable" | "already_here" | "not_assignable"
 
 const ROLE_LABEL: Record<MemberRole, string> = { ORGANIZER: "Organizer", VIEWER: "Viewer" }
 
+// Email and account rows share one grid, so the input and the dropdown are the same
+// width at every screen size: a fixed-width button beside each, or below it on phones.
+const ROW = "grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_5.5rem] items-start gap-2"
+
 interface Props {
   electionId: string
   isAdmin: boolean
@@ -198,9 +202,9 @@ export default function PeopleManager({ electionId, isAdmin, canManage, initialM
             </Select>
           </div>
         )}
-        <div className="flex flex-col sm:flex-row gap-2">
-          <div className="flex-1 space-y-1">
-            <Label htmlFor="member-email">Email</Label>
+        <div className="space-y-1">
+          <Label htmlFor="member-email">Email</Label>
+          <div className={ROW}>
             <Input
               id="member-email"
               type="email"
@@ -208,10 +212,9 @@ export default function PeopleManager({ electionId, isAdmin, canManage, initialM
               onChange={(e) => { setEmail(e.target.value); setLookup(null) }}
               placeholder="name@example.com"
               autoComplete="off"
+              className="w-full"
             />
-          </div>
-          <div className="flex items-end">
-            <Button variant="outline" onClick={handleLookup} disabled={busy || !email}>Check</Button>
+            <Button variant="outline" className="w-full" onClick={handleLookup} disabled={busy || !email}>Check</Button>
           </div>
         </div>
         {lookup && (
@@ -229,20 +232,32 @@ export default function PeopleManager({ electionId, isAdmin, canManage, initialM
         {canManage && (
           <div className="space-y-1 pt-1">
             <Label>Or choose an existing account</Label>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <div className="flex-1">
-                <Select value={accountId} onValueChange={(v) => setAccountId(String(v ?? ""))}>
-                  <SelectTrigger><SelectValue>{(v) => pickable.find((a) => a.id === v)?.email ?? "Choose an account"}</SelectValue></SelectTrigger>
-                  <SelectContent>
-                    {pickable.map((a) => (
-                      <SelectItem key={a.id} value={a.id}>
-                        {a.email} · {ROLE_LABEL[a.role]}{a.global ? " · all elections" : ""}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <Button onClick={handleAddAccount} disabled={busy || !selectedAccount}>Add</Button>
+            <div className={ROW}>
+              <Select value={accountId} onValueChange={(v) => setAccountId(String(v ?? ""))}>
+                {/* Grows to fit a long email instead of clipping it. */}
+                <SelectTrigger className="w-full min-w-0 whitespace-normal data-[size=default]:h-auto min-h-8 *:data-[slot=select-value]:line-clamp-none">
+                  <SelectValue className="min-w-0 [overflow-wrap:anywhere]">
+                    {(v) => pickable.find((a) => a.id === v)?.email ?? "Choose an account"}
+                  </SelectValue>
+                </SelectTrigger>
+                {/* Same width as the trigger; option text wraps rather than truncating. */}
+                <SelectContent alignItemWithTrigger={false} className="max-h-[min(var(--available-height),320px)]">
+                  {pickable.length === 0 && (
+                    <p className="px-2 py-1.5 text-[13px]" style={{ color: "var(--vh-muted)" }}>No accounts to add.</p>
+                  )}
+                  {pickable.map((a) => (
+                    <SelectItem key={a.id} value={a.id} className="items-start py-1.5">
+                      <span className="flex min-w-0 flex-col whitespace-normal">
+                        <span className="[overflow-wrap:anywhere]">{a.email}</span>
+                        <span className="text-[12px]" style={{ color: "var(--vh-muted)" }}>
+                          {ROLE_LABEL[a.role]} account{a.global ? " · all elections" : ""}
+                        </span>
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button className="w-full" onClick={handleAddAccount} disabled={busy || !selectedAccount}>Add</Button>
             </div>
             {role === "ORGANIZER" && hiddenViewerAccounts > 0 && (
               <p className="text-[12.5px]" style={{ color: "var(--vh-muted)" }}>
