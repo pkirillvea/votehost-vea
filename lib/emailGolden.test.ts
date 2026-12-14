@@ -302,6 +302,18 @@ const CASES: Case[] = [
   },
   { name: "custom-results-no-closing", overrides: [{ key: "results", closing: "" }], run: (m) => m.sendBallotInvitation({ ...invitePayload, results }, "results") },
   {
+    name: "custom-receipt",
+    setup: () => { state.election = { brandLogoUrl: null } },
+    overrides: [{ key: "receipt", subject: "Receipt: {{election_title}}", intro: "Thanks, {{voter_name}}. Your {{election_title}} ballot is in.", closing: "{{org_name}} election team" }],
+    run: (m) => m.sendBallotReceipt({ voterName: TRICKY_NAME, voterEmail: "voter@example.org", electionTitle: TRICKY_TITLE, receiptCode: "ABCD-EFGH-JKLM", electionId: "e1", allowBallotReplacement: true }),
+  },
+  {
+    name: "custom-ballot-replaced",
+    setup: () => { state.election = { brandLogoUrl: null } },
+    system: { "email_template.ballot_replaced.intro": "{{voter_name}}, your ballot was replaced. {{closing_time}}" },
+    run: (m) => m.sendBallotReplacedNotice({ voterName: TRICKY_NAME, voterEmail: "voter@example.org", electionTitle: TRICKY_TITLE, receiptCode: "NEW1-CODE-XYZ9", electionId: "e1" }),
+  },
+  {
     name: "ballot-recovery-no-close",
     run: (m) => (m.sendBallotRecoveryLink as (a: unknown) => Promise<void>)({
       voter: { name: "Alex", email: "a@example.org" },

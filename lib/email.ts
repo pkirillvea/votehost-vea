@@ -276,6 +276,16 @@ function wording(key: TemplateKey, t: ResolvedTemplate, values: PlaceholderValue
   }
 }
 
+/** Resolve and render one voter email's wording for an election (null = system level). */
+async function voterWording(
+  electionId: string | null,
+  key: TemplateKey,
+  values: PlaceholderValues,
+  text?: ResolvedTemplate | null,
+): Promise<Wording> {
+  return wording(key, text ?? (await resolveEmailTemplate(electionId, key)), values)
+}
+
 function closingTimeValue(endsAt: string | Date | null | undefined, tz: string): string {
   if (!endsAt) return NO_CLOSING_TIME
   return formatDateInTz(typeof endsAt === "string" ? endsAt : endsAt.toISOString(), tz)
@@ -1330,7 +1340,7 @@ interface BallotReceiptEmailParams {
   footerNote: string
 }
 
-function buildBallotReceiptEmailHtml(p: BallotReceiptPayload, opts: BallotReceiptEmailParams, branding: ResolvedBranding): string {
+function buildBallotReceiptEmailHtml(p: BallotReceiptPayload, opts: BallotReceiptEmailParams, branding: ResolvedBranding, w: Wording): string {
   const name = escapeHtml(p.voterName)
   const code = escapeHtml(p.receiptCode)
   const verifyUrl = escapeHtml(absolutizeUrl(`/verify/${p.electionId}`))
@@ -1338,10 +1348,10 @@ function buildBallotReceiptEmailHtml(p: BallotReceiptPayload, opts: BallotReceip
     ${brandRow(branding)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">${escapeHtml(opts.heading)}</h1>
-      <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">Hi ${name},</p>
+      ${w.introHtml ?? `<p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">Hi ${name},</p>
       <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
         ${opts.intro}
-      </p>
+      </p>`}
     </td></tr>
     <tr><td style="padding:0 32px 20px;">
       <table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
@@ -1357,14 +1367,14 @@ function buildBallotReceiptEmailHtml(p: BallotReceiptPayload, opts: BallotReceip
     <tr><td style="padding:0 32px 28px;">
       <table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
         <td style="border-top:1px solid ${C.line};padding-top:18px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;color:${C.muted};line-height:1.6;">
-          ${opts.footerNote}
+          ${opts.footerNote}${w.closingHtml ? `<br><br>${w.closingHtml}` : ""}
         </td>
       </tr></table>
     </td></tr>
   `)
 }
 
-function buildBallotReceiptHtml(p: BallotReceiptPayload, branding: ResolvedBranding): string {
+function buildBallotReceiptHtml(p: BallotReceiptPayload, branding: ResolvedBranding, w: Wording): string {
   const title = escapeHtml(p.electionTitle)
   const replaceable = p.allowBallotReplacement ?? false
   return buildBallotReceiptEmailHtml(p, {
@@ -1377,21 +1387,26 @@ function buildBallotReceiptHtml(p: BallotReceiptPayload, branding: ResolvedBrand
           And until the election closes, anyone who has this code plus any valid voting link for this election can replace your ballot — you'll be notified by email if that happens.`
       : `This code contains no information about your choices, and the public verification page only confirms that a ballot with this code was recorded — never what it says.
           Treat it like a password: if the election's audit file is published after the close, your code identifies which ballot is yours, revealing your choices.`,
-  }, branding)
+  }, branding, w)
+}
+
+function receiptValues(p: BallotReceiptPayload, branding: ResolvedBranding): PlaceholderValues {
+  return { voter_name: p.voterName, election_title: p.electionTitle, org_name: branding.orgName }
 }
 
 export async function sendBallotReceipt(payload: BallotReceiptPayload): Promise<{ error: string | null }> {
   const branding = await getResolvedBranding(await electionBrandLogoUrl(payload.electionId))
   const config = await getAllEmailConfig()
+  const w = await voterWording(payload.electionId, "receipt", receiptValues(payload, branding))
   return sendRawEmail(
     config,
     payload.voterEmail,
-    `Your ballot receipt — ${payload.electionTitle}`,
-    buildBallotReceiptHtml(payload, branding),
+    w.subject ?? `Your ballot receipt — ${payload.electionTitle}`,
+    buildBallotReceiptHtml(payload, branding, w),
   )
 }
 
-function buildBallotReplacedNoticeHtml(p: BallotReceiptPayload, branding: ResolvedBranding): string {
+function buildBallotReplacedNoticeHtml(p: BallotReceiptPayload, branding: ResolvedBranding, w: Wording): string {
   const title = escapeHtml(p.electionTitle)
   return buildBallotReceiptEmailHtml(p, {
     heading: "Your ballot has been replaced",
@@ -1399,17 +1414,18 @@ function buildBallotReplacedNoticeHtml(p: BallotReceiptPayload, branding: Resolv
     codeLabel: "New receipt code",
     footerNote: `If you did not do this, contact your election organizer immediately.
           Keep this email private — this new code, like the old one, identifies your ballot in the audit file if it is published, and can be used with any valid voting link to replace your ballot again until the election closes.`,
-  }, branding)
+  }, branding, w)
 }
 
 export async function sendBallotReplacedNotice(payload: BallotReceiptPayload): Promise<{ error: string | null }> {
   const branding = await getResolvedBranding(await electionBrandLogoUrl(payload.electionId))
   const config = await getAllEmailConfig()
+  const w = await voterWording(payload.electionId, "ballot_replaced", receiptValues(payload, branding))
   return sendRawEmail(
     config,
     payload.voterEmail,
-    `Your ballot has been replaced — ${payload.electionTitle}`,
-    buildBallotReplacedNoticeHtml(payload, branding),
+    w.subject ?? `Your ballot has been replaced — ${payload.electionTitle}`,
+    buildBallotReplacedNoticeHtml(payload, branding, w),
   )
 }
 
