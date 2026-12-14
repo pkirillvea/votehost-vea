@@ -9,6 +9,17 @@ import { escapeHtml, plainTextToHtml } from "@/lib/plainTextToHtml"
 import { getResolvedBranding } from "@/lib/systemBranding"
 import type { ResolvedBranding } from "@/lib/brandingResolver"
 import type { CannotActivateReason } from "@/lib/canActivate"
+import {
+  BUILTIN,
+  NO_CLOSING_TIME,
+  normalizeTemplateText,
+  renderBlocks,
+  renderSubject,
+  type BlockStyle,
+  type PlaceholderValues,
+  type TemplateKey,
+} from "@/lib/emailTemplates"
+import { resolveEmailTemplate, type ResolvedTemplate } from "@/lib/emailTemplateStore"
 
 const ALL_KEYS = [
   "email_provider",
@@ -137,6 +148,10 @@ export type Payload = {
   voterId?: string | null
   /** Election DB id — used alongside voterId for webhook routing */
   electionId?: string | null
+  /** Election whose email wording to use when `electionId` is not set (test sends). */
+  templateElectionId?: string | null
+  /** Wording to use instead of the stored templates (editor preview and test send). */
+  templateText?: ResolvedTemplate | null
 }
 
 
@@ -214,15 +229,65 @@ function poweredByRow(): string {
 </td></tr>`
 }
 
-function footerRow(emailFooter?: string | null): string {
+// Security line, then the template's closing text (already HTML) if any.
+function footerRow(closingHtml?: string | null): string {
   return `<tr><td style="padding:0 32px 28px;">
   <table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
     <td style="border-top:1px solid ${C.line};padding-top:18px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;color:${C.muted};line-height:1.6;">
       🔒 This link is unique to you and works once. Your ballot is encrypted and not linked to your identity. Don't share this email.
-      ${emailFooter ? `<br><br>${plainTextToHtml(emailFooter)}` : ""}
+      ${closingHtml ? `<br><br>${closingHtml}` : ""}
     </td>
   </tr></table>
 </td></tr>`
+}
+
+// ─── Editable wording (lib/emailTemplates.ts) ──────────────────────────────────
+//
+// A voter email's subject, intro and closing come from its template. A field
+// still at the built-in wording is null here, and the builder renders its
+// original markup (bold title and date, "soon" phrasing), so an uncustomized
+// email is byte-identical to the output before templates existed.
+
+type Wording = {
+  subject: string | null
+  introHtml: string | null
+  closingHtml: string | null
+  /** The invitation places its first intro paragraph under the title and the rest in the body row. */
+  introFirstHtml: string | null
+  introRestHtml: string | null
+}
+
+const BUILTIN_WORDING: Wording = { subject: null, introHtml: null, closingHtml: null, introFirstHtml: null, introRestHtml: null }
+
+const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
+const strongInk = (v: string) => `<strong style="color:${C.ink};">${v}</strong>`
+
+// Intro paragraphs carry the body text style; closing paragraphs inherit from the
+// footer cell, exactly as the old per-election footer did (plainTextToHtml).
+const INTRO_STYLE: BlockStyle = {
+  paragraphStyle: `font-family:${FONT};font-size:14.5px;color:${C.inkSoft};line-height:1.6;`,
+  gap: "0 0 14px",
+  strong: strongInk,
+}
+const CLOSING_STYLE: BlockStyle = { paragraphStyle: "", gap: "0 0 1em", strong: strongInk }
+
+function wording(key: TemplateKey, t: ResolvedTemplate, values: PlaceholderValues): Wording {
+  // Text equal to the built-in wording renders the original markup, wherever it's stored.
+  const custom = (f: "subject" | "intro" | "closing") =>
+    t[f].source !== "builtin" && normalizeTemplateText(f, t[f].text) !== BUILTIN[key][f]
+  const introParts = t.intro.text.replace(/\r\n?/g, "\n").trim().split(/\n\s*\n/)
+  return {
+    subject: custom("subject") ? renderSubject(key, t.subject.text, values) : null,
+    introHtml: custom("intro") ? renderBlocks(key, t.intro.text, values, INTRO_STYLE) : null,
+    closingHtml: custom("closing") ? renderBlocks(key, t.closing.text, values, CLOSING_STYLE) : null,
+    introFirstHtml: custom("intro") ? renderBlocks(key, introParts[0], values, INTRO_STYLE) : null,
+    introRestHtml: custom("intro") ? renderBlocks(key, introParts.slice(1).join("\n\n"), values, CLOSING_STYLE) : null,
+  }
+}
+
+function closingTimeValue(endsAt: string | Date | null | undefined, tz: string): string {
+  if (!endsAt) return NO_CLOSING_TIME
+  return formatDateInTz(typeof endsAt === "string" ? endsAt : endsAt.toISOString(), tz)
 }
 
 function logoRow(url?: string | null): string {
@@ -231,7 +296,7 @@ function logoRow(url?: string | null): string {
     : ""
 }
 
-function buildInviteHtml(p: Payload, tz: string, branding: ResolvedBranding): string {
+function buildInviteHtml(p: Payload, tz: string, branding: ResolvedBranding, w: Wording): string {
   const title = escapeHtml(p.electionTitle)
   const name = escapeHtml(p.voterName)
   const link = escapeHtml(p.magicLink)
@@ -247,8 +312,11 @@ function buildInviteHtml(p: Payload, tz: string, branding: ResolvedBranding): st
       </td></tr>`
     : ""
 
-  const customMsg = p.emailMessage
-    ? `<tr><td style="padding:0 32px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">${plainTextToHtml(p.emailMessage)}</td></tr>`
+  // Intro: the first paragraph sits under the title (built-in: the greeting), any
+  // further paragraphs in their own row — where the old per-election message went.
+  const introFirst = w.introFirstHtml ?? `<p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">Hi ${name},</p>`
+  const introRest = w.introRestHtml
+    ? `<tr><td style="padding:0 32px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">${w.introRestHtml}</td></tr>`
     : ""
 
   return emailWrapper(`
@@ -257,9 +325,9 @@ function buildInviteHtml(p: Payload, tz: string, branding: ResolvedBranding): st
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 4px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">You're invited to vote</h1>
       <p style="margin:0 0 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:16px;font-weight:500;color:${C.inkSoft};line-height:1.4;">${title}</p>
-      <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">Hi ${name},</p>
+      ${introFirst}
     </td></tr>
-    ${customMsg}
+    ${introRest}
     ${closingCallout}
     <tr><td style="padding:0 32px 14px;">
       <a href="${link}" style="display:inline-block;background:${C.accent};color:#ffffff;text-decoration:none;padding:14px 28px;border-radius:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;font-weight:500;">Cast your ballot →</a>
@@ -268,7 +336,7 @@ function buildInviteHtml(p: Payload, tz: string, branding: ResolvedBranding): st
       <p style="margin:0 0 4px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12.5px;color:${C.muted};">Or paste this link into your browser:</p>
       <div style="font-family:'Courier New',Courier,monospace;font-size:12px;color:${C.accentStrong};word-break:break-all;">${link}</div>
     </td></tr>
-    ${footerRow(p.emailFooter)}
+    ${footerRow(w.closingHtml)}
   `)
 }
 
@@ -445,11 +513,36 @@ function buildResultsHtml(p: Payload, tz: string, branding: ResolvedBranding): s
   `)
 }
 
-function buildHtml(payload: Payload, mode: EmailMode, tz: string, branding: ResolvedBranding): string {
+function buildHtml(payload: Payload, mode: EmailMode, tz: string, branding: ResolvedBranding, w: Wording): string {
   if (mode === "reminder-early") return buildReminderEarlyHtml(payload, tz, branding)
   if (mode === "reminder-final") return buildReminderFinalHtml(payload, tz, branding)
   if (mode === "results") return buildResultsHtml(payload, tz, branding)
-  return buildInviteHtml(payload, tz, branding)
+  return buildInviteHtml(payload, tz, branding, w)
+}
+
+const MODE_TEMPLATE: Record<EmailMode, TemplateKey> = {
+  invite: "invite",
+  "reminder-early": "reminder_early",
+  "reminder-final": "reminder_final",
+  results: "results",
+}
+
+/** Wording for a sendBallotInvitation email: the election's, else the system's. */
+async function payloadWording(p: Payload, mode: EmailMode, tz: string, branding: ResolvedBranding): Promise<Wording> {
+  if (mode !== "invite") return BUILTIN_WORDING
+  const key = MODE_TEMPLATE[mode]
+  const t = p.templateText ?? (await resolveEmailTemplate(p.templateElectionId ?? p.electionId ?? null, key))
+  return wording(key, t, {
+    voter_name: p.voterName,
+    election_title: p.electionTitle,
+    closing_time: closingTimeValue(p.endsAt, tz),
+    org_name: branding.orgName,
+  })
+}
+
+function payloadSubject(p: Payload, mode: EmailMode, w: Wording): string {
+  if (mode === "invite") return w.subject ?? buildSubject(mode, null, p.electionTitle)
+  return buildSubject(mode, p.emailSubject, p.electionTitle)
 }
 
 export type SendClassification = "ok" | "quota" | "transient" | "permanent"
@@ -510,7 +603,7 @@ async function maybeDryRun(provider: "smtp" | "resend"): Promise<SendResult | nu
   return { error: null, classification: "ok", responseCode: null, responseText: null, provider }
 }
 
-async function sendViaResend(config: ResendConfig, payload: Payload, mode: EmailMode, tz: string, branding: ResolvedBranding): Promise<SendResult> {
+async function sendViaResend(config: ResendConfig, payload: Payload, mode: EmailMode, tz: string, branding: ResolvedBranding, w: Wording): Promise<SendResult> {
   const dry = await maybeDryRun("resend")
   if (dry) return dry
   const tags: Array<{ name: string; value: string }> = []
@@ -521,8 +614,8 @@ async function sendViaResend(config: ResendConfig, payload: Payload, mode: Email
     const { error } = await resend.emails.send({
       from: `${config.fromName} <${config.fromAddress}>`,
       to: payload.voterEmail,
-      subject: buildSubject(mode, payload.emailSubject, payload.electionTitle),
-      html: buildHtml(payload, mode, tz, branding),
+      subject: payloadSubject(payload, mode, w),
+      html: buildHtml(payload, mode, tz, branding, w),
       ...(tags.length > 0 ? { tags } : {}),
     })
     if (error) {
@@ -560,7 +653,7 @@ function makeSmtpTransport(config: { host: string; port: number; secure: boolean
   })
 }
 
-async function sendViaSmtp(config: SmtpConfig, payload: Payload, mode: EmailMode, tz: string, branding: ResolvedBranding): Promise<SendResult> {
+async function sendViaSmtp(config: SmtpConfig, payload: Payload, mode: EmailMode, tz: string, branding: ResolvedBranding, w: Wording): Promise<SendResult> {
   const dry = await maybeDryRun("smtp")
   if (dry) return dry
   try {
@@ -571,8 +664,8 @@ async function sendViaSmtp(config: SmtpConfig, payload: Payload, mode: EmailMode
     await transporter.sendMail({
       from: `${config.fromName} <${config.fromAddress}>`,
       to: payload.voterEmail,
-      subject: buildSubject(mode, payload.emailSubject, payload.electionTitle),
-      html: buildHtml(payload, mode, tz, branding),
+      subject: payloadSubject(payload, mode, w),
+      html: buildHtml(payload, mode, tz, branding, w),
       headers,
     })
     return { error: null, classification: "ok", responseCode: null, responseText: null, provider: "smtp" }
@@ -595,8 +688,9 @@ export async function sendBallotInvitation(payload: Payload, mode: EmailMode = "
     getDisplayTimeZone(),
     getResolvedBranding(payload.brandLogoUrl),
   ])
-  if (config.provider === "smtp") return sendViaSmtp(config, payload, mode, tz, branding)
-  return sendViaResend(config, payload, mode, tz, branding)
+  const w = await payloadWording(payload, mode, tz, branding)
+  if (config.provider === "smtp") return sendViaSmtp(config, payload, mode, tz, branding, w)
+  return sendViaResend(config, payload, mode, tz, branding, w)
 }
 
 export type AdminInvitePayload = {
@@ -844,7 +938,7 @@ function buildBallotResetHtml(voter: BallotResetVoter, election: BallotResetElec
     <tr><td style="padding:0 32px 20px;">
       <a href="${link}" style="display:inline-block;background:${C.accent};color:#ffffff;text-decoration:none;padding:14px 28px;border-radius:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;font-weight:500;">Cast your vote →</a>
     </td></tr>
-    ${footerRow(election.emailFooter)}
+    ${footerRow(election.emailFooter ? plainTextToHtml(election.emailFooter) : null)}
   `)
 }
 
@@ -1535,7 +1629,7 @@ function buildElectionExtendedVoterHtml(
       <p style="margin:0 0 4px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12.5px;color:${C.muted};">Or paste this link into your browser:</p>
       <div style="font-family:'Courier New',Courier,monospace;font-size:12px;color:${C.accentStrong};word-break:break-all;">${link}</div>
     </td></tr>
-    ${footerRow(election.emailFooter)}
+    ${footerRow(election.emailFooter ? plainTextToHtml(election.emailFooter) : null)}
   `)
 }
 
@@ -1692,7 +1786,7 @@ function buildBallotRecoveryHtml(
         If you didn't request this, contact your election organizer immediately.
       </p>
     </td></tr>
-    ${footerRow(election.emailFooter)}
+    ${footerRow(election.emailFooter ? plainTextToHtml(election.emailFooter) : null)}
   `)
 }
 

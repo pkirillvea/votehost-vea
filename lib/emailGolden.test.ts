@@ -120,6 +120,10 @@ type Case = {
    * how a migrated election's email changed.
    */
   legacy?: Legacy
+  /** Election e1's overrides (customized wording). */
+  overrides?: Array<{ key: string; subject?: string; intro?: string; closing?: string }>
+  /** System templates, as Setting rows email_template.<key>.<field>. */
+  system?: Record<string, string>
   setup?: () => void
   run: (m: typeof import("./email")) => Promise<unknown>
 }
@@ -167,6 +171,14 @@ const LEGACY: Legacy = {
   emailSubject: "AGM & elections 2027",
   emailMessage: "Please vote before the meeting.\nThe agenda is on our website.\n\nThank you!",
   emailFooter: "Questions? Write to secretary@example.org\nRiverside Tenants' Association",
+}
+
+// Customized wording: placeholders (valid, invalid for the template, unknown),
+// bold title and closing time, escaping, several paragraphs.
+const CUSTOM = {
+  subject: "{{org_name}}: vote in {{election_title}} by {{closing_time}} {{nope}}",
+  intro: "Dear {{voter_name}},\n\nThe {{election_title}} is open until {{closing_time}}.\nIt takes <5 minutes & is private.\n\nSee you there.",
+  closing: "Sent by {{org_name}}. Ask {{unknown}} for help.",
 }
 
 const CASES: Case[] = [
@@ -259,6 +271,19 @@ const CASES: Case[] = [
       magicLink: "https://vote.example.org/vote/fixed-token",
     }),
   },
+  { name: "custom-invite", overrides: [{ key: "invite", ...CUSTOM }], run: (m) => m.sendBallotInvitation(invitePayload, "invite") },
+  {
+    name: "custom-invite-system",
+    system: { "email_template.invite.subject": "System: {{election_title}}", "email_template.invite.closing": "System closing." },
+    overrides: [{ key: "invite", intro: "Election-only intro for {{voter_name}}." }],
+    run: (m) => m.sendBallotInvitation({ ...invitePayload, endsAt: null }, "invite"),
+  },
+  { name: "custom-invite-empty", overrides: [{ key: "invite", intro: "", closing: "" }], run: (m) => m.sendBallotInvitation(invitePayload, "invite") },
+  {
+    name: "custom-invite-test-send",
+    overrides: [{ key: "invite", subject: "Test-send wording for {{election_title}}" }],
+    run: (m) => m.sendBallotInvitation({ ...invitePayload, electionId: null, voterId: null, templateElectionId: "e1" }, "invite"),
+  },
   {
     name: "ballot-recovery-no-close",
     run: (m) => (m.sendBallotRecoveryLink as (a: unknown) => Promise<void>)({
@@ -282,6 +307,10 @@ async function main() {
     state.election = null
     state.voters = []
     state.electionEmailTemplates = c.legacy ? legacyOverrideRows([{ id: "e1", ...c.legacy }]) : []
+    for (const o of c.overrides ?? []) {
+      state.electionEmailTemplates.push({ electionId: "e1", subject: null, intro: null, closing: null, ...o })
+    }
+    Object.assign(state.settings, c.system ?? {})
     invalidateSystemBrandingCache()
     invalidateTimezoneCache()
     c.setup?.()

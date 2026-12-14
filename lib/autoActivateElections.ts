@@ -115,6 +115,7 @@ export async function autoActivateElections(): Promise<string[]> {
             brandLogoUrl: election.brandLogoUrl,
             emailFooter: election.emailFooter,
             endsAt: election.endsAt?.toISOString(),
+            templateElectionId: election.id,
           })
           if (!error) {
             await db.voter.update({ where: { id: voter.id }, data: { invitedAt: now } })

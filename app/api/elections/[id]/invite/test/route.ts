@@ -34,6 +34,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     brandLogoUrl: election.brandLogoUrl,
     emailFooter: election.emailFooter,
     endsAt: election.endsAt?.toISOString(),
+    templateElectionId: election.id,
   })
 
   if (error) {
