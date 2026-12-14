@@ -2,18 +2,18 @@
 
 Bugs found in [Cableboy1515/VoteHost](https://github.com/Cableboy1515/VoteHost) while working on `vea/main` that are worth sending upstream. See [UPSTREAM.md](UPSTREAM.md) for how `main` and `vea/main` relate.
 
-To send one: branch from `upstream/main`, cherry-pick the fix commit (leave out changes to VEA-only files such as this one), push the branch to the `fork` remote (`pkirillvea/VoteHost`), and open a PR from there against `Cableboy1515/VoteHost:main`. PR descriptions are drafted in `.github/pr-drafts/`. Update the status here when a PR is opened or merged.
+To send one: branch from `upstream/main`, cherry-pick the fix commit (leave out changes to VEA-only files such as this one), push the branch to the `fork` remote (`pkirillvea/VoteHost`), and open a PR from there against `Cableboy1515/VoteHost:main`. Update the status here when a PR is opened or merged.
 
 ## 1. Backups omit uploads referenced as `/api/files/<name>`
 
-- **Status:** fixed on `vea/main`. Branch `upstream-fix/backup-api-files-uploads` is pushed to the fork; PR not opened yet.
+- **Status:** fixed on `vea/main`. Upstream PR [#40](https://github.com/Cableboy1515/VoteHost/pull/40) is open (branch `upstream-fix/backup-api-files-uploads` on the fork).
 - **Commit:** `2e8481f` — `fix(backup): include uploads referenced via /api/files/ in backups`. It touches only `app/api/admin/backup/route.ts` and applies cleanly to upstream `main`, so it can be cherry-picked as is.
 - **Bug:** the backup route only bundles files from `public/uploads` whose path appears in the dumped data as `/uploads/<name>`. The upload endpoint returns `/api/files/<name>`, so current election logos and candidate photos are silently left out of backup archives and are missing after a restore.
 - **Fix:** match both `/api/files/<name>` and the legacy `/uploads/<name>`. Restore already writes every `uploads/` archive entry back, so it needs no change.
 
 ## 2. Display time-zone setting is cached per route bundle
 
-- **Status:** fixed on branch `vea/timezone-cache` (under review, not yet on `vea/main`). Branch `upstream-fix/timezone-cache` is prepared locally, not pushed.
+- **Status:** fixed on `vea/main`. Upstream PR [#35](https://github.com/Cableboy1515/VoteHost/pull/35) is open (branch `upstream-fix/timezone-cache` on the fork).
 - **Commit:** `fix(timezone): share the display time-zone cache across routes`. It touches only `lib/timezone.ts`, which is identical in upstream `main`. It follows the pattern of VEA's branding-cache fix in `463d1f5` (`lib/systemBranding.ts`).
 - **Bug:** `lib/timezone.ts` caches the setting in a module-level `let cachedTz`. Next.js bundles each route separately, so every route has its own copy of that variable. Saving System Settings → General calls `invalidateTimezoneCache()` in `app/api/settings/general/route.ts`, which clears only the settings route's copy. Every other route (voter pages, emails, PDF export, cron-triggered sends) keeps formatting times in the old zone until the app restarts.
 - **Fix:** the cache lives on `globalThis` (as `lib/db.ts` does for the Prisma client), so invalidation reaches every route in the process, with a 60-second TTL to bound staleness when several app processes run.
@@ -21,7 +21,7 @@ To send one: branch from `upstream/main`, cherry-pick the fix commit (leave out 
 
 ## 3. Settings offers activation the server will refuse, then hides the reason
 
-- **Status:** fixed on `vea/main`. Branch `upstream-fix/settings-activation-prompt` is pushed to the fork; PR not opened yet.
+- **Status:** fixed on `vea/main`. Upstream PR [#38](https://github.com/Cableboy1515/VoteHost/pull/38) is open (branch `upstream-fix/settings-activation-prompt` on the fork).
 - **Commit:** `fix(settings): don't offer past-start activation without a ballot and voters; show server errors`. It touches only `components/admin/ElectionForm.tsx`; the two hunks are identical in upstream `main`.
 - **Bug:** on a Draft election with Auto-start on and an Opens date already past, Save changes opens an "Activate now?" prompt even when the election has no races or no voters. The Active status pill is disabled in that state, but this prompt doesn't check. Confirming sends `PATCH /api/elections/:id` with `status: "ACTIVE"`, the route answers `409 {"error":"Add at least one race to the ballot before activating."}` (or the no-voters message), and the form replaces that text with "Failed to save election" because it only displays Zod issue arrays. The user stays on Settings with no clue why.
 - **Fix:** show the past-start prompt only when `questionCount > 0 && voterCount > 0`, so an unready election saves as Draft (the cron's existing auto-activate-failed notice covers it). When the route returns a string `error`, display it instead of the generic message, which also surfaces the route's other 409/423 messages (locked schedule, past close date).
@@ -29,14 +29,14 @@ To send one: branch from `upstream/main`, cherry-pick the fix commit (leave out 
 
 ## 4. Completed-election dashboard tile reads "21h ago ago"
 
-- **Status:** fixed on `vea/main`. Branch `upstream-fix/dashboard-duplicate-ago` is pushed to the fork; PR not opened yet.
+- **Status:** fixed on `vea/main`. Upstream PR [#39](https://github.com/Cableboy1515/VoteHost/pull/39) is open (branch `upstream-fix/dashboard-duplicate-ago` on the fork).
 - **Commit:** `fix(dashboard): drop duplicate "ago" on completed-election tiles`. It touches only `app/(authed)/dashboard/page.tsx`, and the code is identical in upstream `main`.
 - **Bug:** `formatTimeAgo()` returns "21h ago", and the tile renders it above a separate "ago" caption, so the tile reads "21h ago ago".
 - **Fix:** `formatTimeAgo()` returns only the value ("21h", "3d", "< 1h") and the caption supplies "ago". Nothing else calls it.
 
 ## 5. "No outbound email is set up" shows for SMTP servers without login
 
-- **Status:** fixed on `vea/main`. Branch `upstream-fix/smtp-without-credentials` is pushed to the fork; PR not opened yet.
+- **Status:** fixed on `vea/main`. Upstream PR [#37](https://github.com/Cableboy1515/VoteHost/pull/37) is open (branch `upstream-fix/smtp-without-credentials` on the fork).
 - **Commit:** `fix(email): treat SMTP without credentials as configured`. It touches `lib/email.ts`, `lib/emailVerify.ts` and `app/api/settings/email/verify/route.ts`. The changed lines are identical in upstream `main`.
 - **Bug:** `isEmailConfigured()` treats SMTP as set up only when host, username and password are all present. A relay that needs no login (an internal mail relay, or Mailpit in development) sends fine, but every admin page shows the "No outbound email is set up" banner, the setup wizard reopens, and the cron's daily re-verify is skipped. `verifySmtp()` and the Settings verify route also reject a config with no credentials.
 - **Fix:** SMTP counts as configured when it has a host and port. Username and password are optional but must be given together. The verifier and the send transport leave out `auth` when there is no username, and the verify route asks for a password only when a username is set.
@@ -52,7 +52,7 @@ To send one: branch from `upstream/main`, cherry-pick the fix commit (leave out 
 
 ## 7. A GET request deletes uploaded images
 
-- **Status:** fixed on `vea/main`. Branch `upstream-fix/upload-delete-via-get` is pushed to the fork; PR not opened yet.
+- **Status:** fixed on `vea/main`. Upstream PR [#36](https://github.com/Cableboy1515/VoteHost/pull/36) is open (branch `upstream-fix/upload-delete-via-get` on the fork).
 - **Commit:** `fix(upload): delete images with DELETE, not GET`. It touches `app/api/upload/image/[filename]/route.ts` and `lib/imageHost.ts`.
 - **Bug:** `GET /api/upload/image/<filename>` deletes the file. It's the `deleteUrl` returned by every upload and what `deleteImage()` calls on replace or remove. Because it's a GET, it has no CSRF check, and the session cookie is `SameSite=Lax`, which is sent on top-level navigation. Any page, email or chat link can delete an image by sending a signed-in organizer to that URL, or by redirecting them there. Filenames are visible in public ballot pages and emails.
 - **Fix:** the route now handles only `DELETE`, with `csrfCheck`. GET and the other methods get Next's default 405, and the file stays. `deleteImage()` sends `DELETE`. Stored delete URLs keep the same path, so existing elections and settings need no data change. A stored URL on another host is no longer fetched: the browser couldn't delete it anyway.
