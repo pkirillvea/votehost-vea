@@ -56,3 +56,6 @@ AGENTS.md
 # Runtime user uploads (managed by Docker volume)
 /public/uploads/*
 !/public/uploads/.gitkeep
+
+# Golden-test mismatch output
+lib/__golden__/**/*.actual
