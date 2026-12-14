@@ -111,6 +111,7 @@ model Election {
   activityLogs  ActivityLog[]
   writeInMerges WriteInMerge[]
   members       ElectionMember[]
+  emailTemplates ElectionEmailTemplate[]
 }
 
 model Question {
@@ -324,6 +325,23 @@ model ElectionMember {
 
   @@unique([electionId, userId])
   @@index([userId])
+}
+
+// Per-election wording of a voter email (lib/emailTemplates.ts). A null field
+// inherits the system template (Setting "email_template.<key>.<field>"), then the
+// built-in wording. A row with every field null is deleted, not kept.
+model ElectionEmailTemplate {
+  electionId  String
+  key         String
+  subject     String?
+  intro       String?
+  closing     String?
+  updatedAt   DateTime @updatedAt
+  updatedById String?
+
+  election Election @relation(fields: [electionId], references: [id], onDelete: Cascade)
+
+  @@id([electionId, key])
 }
 
 model Setting {
