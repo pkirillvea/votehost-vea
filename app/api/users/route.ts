@@ -24,6 +24,8 @@ export async function GET() {
       invitedAt: true,
       passwordResetRequestedAt: true,
       passwordHash: true,
+      global: true,
+      memberships: { select: { electionId: true, role: true } },
     },
     orderBy: { createdAt: "asc" },
   })
@@ -32,6 +34,8 @@ export async function GET() {
       id: u.id,
       email: u.email,
       role: u.role,
+      global: u.global,
+      memberships: u.memberships,
       createdAt: u.createdAt,
       invitationExpiresAt: u.invitationExpiresAt,
       passwordResetRequestedAt: u.passwordResetRequestedAt,
@@ -105,6 +109,7 @@ export async function POST(req: Request) {
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 })
 
   const { email, role } = parsed.data
+  const global = role !== "ADMIN" && parsed.data.global === true
 
   const existing = await db.adminUser.findUnique({ where: { email } })
   if (existing) return NextResponse.json({ error: "Email already in use" }, { status: 409 })
@@ -115,6 +120,7 @@ export async function POST(req: Request) {
     data: {
       email,
       role,
+      global,
       invitationTokenHash: hash,
       invitationExpiresAt: expiresAt,
       invitedAt: new Date(),
@@ -139,7 +145,7 @@ export async function POST(req: Request) {
     targetType: "user",
     targetId: user.id,
     targetLabel: email,
-    metadata: { role },
+    metadata: { role, global },
   })
 
   return NextResponse.json({ ...user, hasPassword: false }, { status: 201 })

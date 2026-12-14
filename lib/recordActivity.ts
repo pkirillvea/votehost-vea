@@ -46,6 +46,7 @@ export type ActivityAction =
   | "writein.unmerge"          // admin removes a merge mapping
   | "user.invite"
   | "user.role_change"
+  | "user.access_change"       // global flag or election assignments changed
   | "user.delete"
   | "settings.general_update"
   | "settings.email_update"

@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog"
 import { Toaster } from "@/components/ui/sonner"
 import { toast } from "sonner"
+import UserAccessDialog, { accessSummary, type AccessElection } from "@/components/admin/UserAccessDialog"
 
 type Role = "ADMIN" | "ORGANIZER" | "VIEWER"
 
@@ -28,6 +29,8 @@ interface User {
   invitedByEmail: string | null
   passwordResetRequestedAt: string | null
   createdAt: string
+  global: boolean
+  memberships: { electionId: string; role: "ORGANIZER" | "VIEWER" }[]
 }
 
 function relativeTime(iso: string): string {
@@ -45,6 +48,7 @@ function relativeTime(iso: string): string {
 interface Props {
   users: User[]
   currentUserId: string
+  elections: AccessElection[]
 }
 
 function userStatus(u: User): { label: string; variant: "default" | "secondary" | "outline" | "destructive" } {
@@ -60,13 +64,15 @@ function userStatus(u: User): { label: string; variant: "default" | "secondary" 
   return { label: "Active", variant: "outline" }
 }
 
-export default function UserManager({ users: initialUsers, currentUserId }: Props) {
+export default function UserManager({ users: initialUsers, currentUserId, elections }: Props) {
   const tz = useDisplayTimeZone()
   const [users, setUsers] = useState<User[]>(initialUsers)
 
   const [createOpen, setCreateOpen] = useState(false)
   const [newEmail, setNewEmail] = useState("")
   const [newRole, setNewRole] = useState<Role>("ORGANIZER")
+  const [newGlobal, setNewGlobal] = useState(false)
+  const [accessUser, setAccessUser] = useState<User | null>(null)
   const [creating, setCreating] = useState(false)
 
   const [inviteOpen, setInviteOpen] = useState(false)
@@ -87,13 +93,14 @@ export default function UserManager({ users: initialUsers, currentUserId }: Prop
     const res = await fetch("/api/users", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: newEmail, role: newRole }),
+      body: JSON.stringify({ email: newEmail, role: newRole, global: newRole !== "ADMIN" && newGlobal }),
     })
     setCreating(false)
     if (res.ok) {
       setCreateOpen(false)
       setNewEmail("")
       setNewRole("ORGANIZER")
+      setNewGlobal(false)
       await refreshUsers()
       toast.success("Invitation sent")
     } else {
@@ -103,6 +110,12 @@ export default function UserManager({ users: initialUsers, currentUserId }: Prop
   }
 
   async function handleRoleChange(userId: string, role: Role) {
+    const u = users.find((x) => x.id === userId)
+    const organizing = u?.memberships.filter((m) => m.role === "ORGANIZER").length ?? 0
+    if (role === "VIEWER" && organizing > 0 &&
+        !confirm(`${u?.email} organizes ${organizing} election${organizing !== 1 ? "s" : ""}. As a viewer they'll only be able to view ${organizing !== 1 ? "them" : "it"}. Continue?`)) {
+      return
+    }
     const res = await fetch(`/api/users/${userId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -171,7 +184,16 @@ export default function UserManager({ users: initialUsers, currentUserId }: Prop
                   </SelectContent>
                 </Select>
               </div>
-              <p className="text-xs text-zinc-500">We&apos;ll email an invitation link to set their password.</p>
+              {newRole !== "ADMIN" && (
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={newGlobal} onChange={(e) => setNewGlobal(e.target.checked)} />
+                  Access to all elections
+                </label>
+              )}
+              <p className="text-xs text-zinc-500">
+                We&apos;ll email an invitation link to set their password.
+                {newRole !== "ADMIN" && !newGlobal ? " They'll see no elections until you give them access." : ""}
+              </p>
             </div>
             <DialogFooter>
               <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
@@ -205,6 +227,9 @@ export default function UserManager({ users: initialUsers, currentUserId }: Prop
                       <p className="text-[12px] text-zinc-500 mt-0.5">
                         Created {new Date(u.createdAt).toLocaleDateString("en-US", { timeZone: tz })}
                       </p>
+                      <p className={`text-[12px] mt-0.5 ${accessSummary(u).warn ? "text-amber-700" : "text-zinc-500"}`}>
+                        Access: {accessSummary(u).text}
+                      </p>
                     </div>
                     <Badge variant={status.variant} className="flex-shrink-0">{status.label}</Badge>
                   </div>
@@ -222,6 +247,9 @@ export default function UserManager({ users: initialUsers, currentUserId }: Prop
                       </SelectContent>
                     </Select>
                     <div className="flex gap-2 ml-auto">
+                      {u.role !== "ADMIN" && (
+                        <Button variant="outline" size="sm" onClick={() => setAccessUser(u)}>Access</Button>
+                      )}
                       <Button
                         variant="outline"
                         size="sm"
@@ -251,6 +279,7 @@ export default function UserManager({ users: initialUsers, currentUserId }: Prop
                 <TableHead>Email</TableHead>
                 <TableHead>Role</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead>Access</TableHead>
                 <TableHead>Created</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
@@ -286,11 +315,17 @@ export default function UserManager({ users: initialUsers, currentUserId }: Prop
                     <TableCell>
                       <Badge variant={status.variant}>{status.label}</Badge>
                     </TableCell>
+                    <TableCell className={`text-sm ${accessSummary(u).warn ? "text-amber-700" : "text-zinc-500"}`}>
+                      {accessSummary(u).text}
+                    </TableCell>
                     <TableCell className="text-sm text-zinc-500">
                       {new Date(u.createdAt).toLocaleDateString("en-US", { timeZone: tz })}
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex gap-2 justify-end">
+                        {u.role !== "ADMIN" && (
+                          <Button variant="outline" size="sm" onClick={() => setAccessUser(u)}>Access</Button>
+                        )}
                         <Button
                           variant="outline"
                           size="sm"
@@ -315,6 +350,17 @@ export default function UserManager({ users: initialUsers, currentUserId }: Prop
           </Table>
         </CardContent>
       </Card>
+
+      {accessUser && (
+        <UserAccessDialog
+          key={accessUser.id}
+          user={accessUser}
+          elections={elections}
+          open={!!accessUser}
+          onOpenChange={(o) => { if (!o) setAccessUser(null) }}
+          onSaved={refreshUsers}
+        />
+      )}
 
       {/* Send setup link confirmation dialog */}
       <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>

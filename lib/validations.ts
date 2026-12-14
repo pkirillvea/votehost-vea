@@ -172,6 +172,15 @@ export const BallotSubmissionSchema = z.object({
 export const CreateUserSchema = z.object({
   email: z.string().email(),
   role: z.enum(["ADMIN", "ORGANIZER", "VIEWER"]),
+  // ORGANIZER/VIEWER: access to every election. Default: only assigned elections.
+  global: z.boolean().optional(),
+})
+
+export const UserAccessSchema = z.object({
+  global: z.boolean(),
+  memberships: z
+    .array(z.object({ electionId: z.string().min(1), role: z.enum(["ORGANIZER", "VIEWER"]) }))
+    .max(1000),
 })
 
 export const BootstrapAdminSchema = z.object({

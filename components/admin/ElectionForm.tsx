@@ -13,9 +13,12 @@ import { useDisplayTimeZone } from "@/components/TimezoneProvider"
 import { escapeHtml, plainTextToHtml } from "@/lib/plainTextToHtml"
 import { resolveBranding, type SystemBranding } from "@/lib/brandingResolver"
 import { BRAND_NAME } from "@/lib/branding"
+import ElectionPeopleSection, { type InitialPeopleValue, type PeopleAccount } from "@/components/admin/ElectionPeopleSection"
 
 interface Props {
   electionId?: string
+  /** Create mode (admins): organizer/viewer accounts for the People section. */
+  peopleAccounts?: PeopleAccount[]
   /** System Settings → Branding values, for the email preview's brand logo fallback. */
   systemBranding?: SystemBranding
   closedAt?: string | null
@@ -158,6 +161,7 @@ function VhCard({ children, title }: { children: React.ReactNode; title?: string
 
 export default function ElectionForm({
   electionId,
+  peopleAccounts,
   systemBranding,
   closedAt,
   closedByEmail,
@@ -170,6 +174,7 @@ export default function ElectionForm({
   const router = useRouter()
   const tz = useDisplayTimeZone()
   const [title, setTitle] = useState(initialValues?.title ?? "")
+  const [people, setPeople] = useState<InitialPeopleValue>({ members: [], invite: [] })
   const [description, setDescription] = useState(initialValues?.description ?? "")
   const [status, setStatus] = useState(initialValues?.status ?? "DRAFT")
   const [startsAt, setStartsAt] = useState(initialValues?.startsAt ? toLocalInput(initialValues.startsAt) : "")
@@ -271,6 +276,7 @@ export default function ElectionForm({
       quorumType,
       quorumValue: quorumType !== "NONE" && quorumValue !== "" ? parseInt(quorumValue, 10) : null,
       allowBallotReplacement,
+      ...(electionId ? {} : { people }),
     }
 
     const url = electionId ? `/api/elections/${electionId}` : "/api/elections"
@@ -975,6 +981,12 @@ export default function ElectionForm({
             </div>
           </div>
         </VhCard>
+
+        {!electionId && peopleAccounts && (
+          <VhCard title="People">
+            <ElectionPeopleSection accounts={peopleAccounts} value={people} onChange={setPeople} />
+          </VhCard>
+        )}
 
         {error && (
           <p className="text-[13px]" style={{ color: "var(--vh-danger)" }}>{error}</p>

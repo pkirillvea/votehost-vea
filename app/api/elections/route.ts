@@ -2,8 +2,8 @@ import { NextResponse } from "next/server"
 import { getSession, requireRole } from "@/lib/auth"
 import { db } from "@/lib/db"
 import { ElectionSchema } from "@/lib/validations"
-import { recordActivity } from "@/lib/recordActivity"
 import { electionScopeWhere } from "@/lib/electionAccess"
+import { checkInitialPeople, createElectionWithPeople, InitialPeopleSchema } from "@/lib/electionMembers"
 
 export async function GET() {
   const session = await getSession()
@@ -42,14 +42,13 @@ export async function POST(req: Request) {
   const parsed = ElectionSchema.safeParse(body)
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues }, { status: 400 })
 
-  const election = await db.election.create({ data: parsed.data })
-  await recordActivity({
-    session,
-    action: "election.create",
-    electionId: election.id,
-    targetType: "election",
-    targetId: election.id,
-    targetLabel: election.title,
-  })
+  // Optional people chosen in the creation form: existing accounts and new invites.
+  const people = InitialPeopleSchema.safeParse(body?.people ?? {})
+  if (!people.success) return NextResponse.json({ error: "Invalid people list." }, { status: 400 })
+  const peopleProblem = await checkInitialPeople(people.data)
+  if (peopleProblem) return NextResponse.json({ error: peopleProblem }, { status: 409 })
+
+  // Records election.create, then each person added or invited.
+  const election = await createElectionWithPeople(parsed.data, people.data, session)
   return NextResponse.json(election, { status: 201 })
 }

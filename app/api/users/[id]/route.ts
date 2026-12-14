@@ -22,13 +22,21 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
 
   const before = await db.adminUser.findUnique({ where: { id }, select: { email: true, role: true } })
-  const user = await db.adminUser.update({
-    where: { id },
-    data: {
-      role: parsed.data.role,
-      tokenVersion: { increment: 1 },
-    },
-    select: { id: true, email: true, role: true, createdAt: true, invitationExpiresAt: true, passwordResetRequestedAt: true, passwordHash: true },
+  const user = await db.$transaction(async (tx) => {
+    const updated = await tx.adminUser.update({
+      where: { id },
+      data: {
+        role: parsed.data.role,
+        tokenVersion: { increment: 1 },
+      },
+      select: { id: true, email: true, role: true, createdAt: true, invitationExpiresAt: true, passwordResetRequestedAt: true, passwordHash: true },
+    })
+    // A viewer account can't organize any election: cap its memberships (effective role
+    // is already the lower of the two; this keeps the stored rows honest).
+    if (parsed.data.role === "VIEWER") {
+      await tx.electionMember.updateMany({ where: { userId: id, role: "ORGANIZER" }, data: { role: "VIEWER" } })
+    }
+    return updated
   })
   await recordActivity({
     session,

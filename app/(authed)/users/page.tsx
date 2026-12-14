@@ -22,8 +22,14 @@ export default async function UsersPage() {
       invitedById: true,
       passwordResetRequestedAt: true,
       passwordHash: true,
+      global: true,
+      memberships: { select: { electionId: true, role: true } },
     },
     orderBy: { createdAt: "asc" },
+  })
+  const elections = await db.election.findMany({
+    select: { id: true, title: true, status: true, archived: true },
+    orderBy: { createdAt: "desc" },
   })
   const idToEmail = new Map(rawUsers.map((u) => [u.id, u.email]))
   const users = rawUsers.map((u) => ({
@@ -36,6 +42,8 @@ export default async function UsersPage() {
     invitedByEmail: u.invitedById ? (idToEmail.get(u.invitedById) ?? null) : null,
     passwordResetRequestedAt: u.passwordResetRequestedAt?.toISOString() ?? null,
     hasPassword: u.passwordHash !== null,
+    global: u.global,
+    memberships: u.memberships,
   }))
 
   return (
@@ -44,7 +52,7 @@ export default async function UsersPage() {
         <h1 className="text-2xl font-bold">Users</h1>
         <p className="text-zinc-500 text-sm mt-1">Manage who can access the admin panel.</p>
       </div>
-      <UserManager users={users} currentUserId={session.sub} />
+      <UserManager users={users} currentUserId={session.sub} elections={elections} />
     </div>
   )
 }
