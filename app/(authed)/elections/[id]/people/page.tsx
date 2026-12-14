@@ -2,6 +2,7 @@ import { notFound } from "next/navigation"
 import { db } from "@/lib/db"
 import { requireElectionPageAccess } from "@/lib/electionAccess"
 import { countGlobalAccounts, listElectionMembers } from "@/lib/electionMembers"
+import { canManageElectionStaff } from "@/lib/electionAccessRules"
 import ElectionTabs from "@/components/admin/ElectionTabs"
 import PeopleManager from "@/components/admin/PeopleManager"
 import { GuardLink } from "@/components/admin/UnsavedChangesGuard"
@@ -10,6 +11,8 @@ export default async function PeoplePage({ params }: { params: Promise<{ id: str
   const { id } = await params
   const access = await requireElectionPageAccess(id, "ORGANIZER")
   const isAdmin = access.role === "ADMIN"
+  // Admins and global organizers add organizers and pick from every staff account.
+  const canManage = canManageElectionStaff(access)
 
   const election = await db.election.findUnique({ where: { id }, select: { title: true } })
   if (!election) notFound()
@@ -17,8 +20,8 @@ export default async function PeoplePage({ params }: { params: Promise<{ id: str
   const [members, globalAccessCount, accounts] = await Promise.all([
     listElectionMembers(id),
     countGlobalAccounts(),
-    // Only admins see the account list (for "Add existing account").
-    isAdmin
+    // Only admins and global organizers see the account list.
+    canManage
       ? db.adminUser.findMany({
           where: { role: { in: ["ORGANIZER", "VIEWER"] }, memberships: { none: { electionId: id } } },
           select: { id: true, email: true, role: true, global: true },
@@ -44,6 +47,7 @@ export default async function PeoplePage({ params }: { params: Promise<{ id: str
       <PeopleManager
         electionId={id}
         isAdmin={isAdmin}
+        canManage={canManage}
         initialMembers={members}
         globalAccessCount={globalAccessCount}
         accounts={accounts.map((a) => ({ id: a.id, email: a.email, role: a.role as "ORGANIZER" | "VIEWER", global: a.global }))}

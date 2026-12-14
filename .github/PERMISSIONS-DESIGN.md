@@ -201,9 +201,9 @@ Legend:
 | `voters/[voterId]/invite` | POST | ORGANIZER | M(ORGANIZER) | already checks `voter.electionId` |
 | `writein-merges` | GET, POST, DELETE | ADMIN | M(ADMIN) | |
 | **new** `members` | GET | — | M(ORGANIZER) | member list: email, role, invite pending |
-| **new** `members` | POST | — | M(ADMIN) | admin adds any ORGANIZER/VIEWER user, any allowed role |
-| **new** `members/lookup` | POST | — | M(ORGANIZER) + rate limit | §4.4 |
-| **new** `members/viewers` | POST | — | M(ORGANIZER) + rate limit | invite or claim a viewer (§4.4) |
+| **new** `members` | POST | — | M(ORGANIZER) + admin or global organizer | adds any ORGANIZER/VIEWER user, any allowed role (global organizers added after review) |
+| **new** `members/lookup` | POST | — | M(ORGANIZER) + rate limit | §4.4. Admins and global organizers may pass `role` and look up any account; refusals then say why (admin account, or viewer account asked to organize) |
+| **new** `members/by-email` | POST | — | M(ORGANIZER) + rate limit | invite or add by email (§4.4); was `members/viewers`. With `role: ORGANIZER`, admin or global organizer only |
 | **new** `members/[userId]` | DELETE | — | M(ORGANIZER) | organizers may remove VIEWER members only; admins anyone |
 
 ### 3.2 API routes, lists and other
@@ -331,7 +331,7 @@ Activity entries `election.member_add/remove` appear on the election's Activity 
 | `already_here` | already a member of this election | "Already on this election." |
 | `not_assignable` | any other case: ADMIN, ORGANIZER, global viewer, viewer assigned to another election | "This person can't be added from here. Ask an admin." (**D4**: no election name) |
 
-2. `POST members/viewers {email}` repeats the same decision on the server, inside a transaction, so it doesn't trust the lookup:
+2. `POST members/by-email {email}` repeats the same decision on the server, inside a transaction, so it doesn't trust the lookup:
    - `new`: create a VIEWER (`global = false`) with an invitation, add the membership, send the invite naming the election.
    - `assignable`: add the membership and send `sendElectionAccessGranted`.
    - Anything else: 409 with the matching message.

@@ -41,6 +41,7 @@ export type ActivityAction =
   | "election.member_remove"
   | "election.member_role_change"
   | "election.viewer_invite"   // new viewer account created for this election
+  | "election.organizer_invite" // new organizer account created for this election
   | "ballot.replaced"          // voter replaced their ballot using a receipt code
   | "writein.merge"            // admin maps raw write-in text → canonical candidate label
   | "writein.unmerge"          // admin removes a merge mapping

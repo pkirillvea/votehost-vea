@@ -3,7 +3,7 @@ import { z } from "zod"
 import { db } from "@/lib/db"
 import { csrfCheck } from "@/lib/csrf"
 import { requireElectionAccess } from "@/lib/electionAccess"
-import { allowedMemberRoles } from "@/lib/electionAccessRules"
+import { allowedMemberRoles, canManageElectionStaff } from "@/lib/electionAccessRules"
 import { countGlobalAccounts, listElectionMembers } from "@/lib/electionMembers"
 import { sendElectionAccessGranted } from "@/lib/email"
 import { absolutizeUrl } from "@/lib/absolutize-url"
@@ -24,13 +24,15 @@ const AddMemberSchema = z.object({
   role: z.enum(["ORGANIZER", "VIEWER"]),
 })
 
-// POST: admin adds an existing ORGANIZER/VIEWER account with a role it may hold.
+// POST: an admin or global organizer adds an existing ORGANIZER/VIEWER account with a
+// role it may hold.
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const csrf = csrfCheck(req)
   if (csrf) return csrf
   const { id } = await params
-  const gate = await requireElectionAccess(id, "ADMIN")
+  const gate = await requireElectionAccess(id, "ORGANIZER")
   if (!gate.ok) return gate.response
+  if (!canManageElectionStaff(gate.access)) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   const session = gate.access.session
 
   const parsed = AddMemberSchema.safeParse(await req.json().catch(() => null))

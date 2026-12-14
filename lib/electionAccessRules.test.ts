@@ -9,6 +9,10 @@ import {
   canDeleteElection,
   allowedMemberRoles,
   viewerLookupOutcome,
+  canManageElectionStaff,
+  staffLookupOutcome,
+  ADMIN_ACCOUNT_MESSAGE,
+  VIEWER_ACCOUNT_MESSAGE,
   atLeast,
 } from "./electionAccessRules.js"
 
@@ -78,6 +82,25 @@ import {
   assert.equal(viewerLookupOutcome(v({ global: true }), "e1"), "not_assignable", "global viewer")
   assert.equal(viewerLookupOutcome(v({ role: "ORGANIZER" }), "e1"), "not_assignable", "organizer")
   assert.equal(viewerLookupOutcome(v({ role: "ADMIN" }), "e1"), "not_assignable", "admin")
+}
+
+// ─── canManageElectionStaff ───────────────────────────────────────────────────
+assert.equal(canManageElectionStaff({ role: "ADMIN", via: "admin" }), true)
+assert.equal(canManageElectionStaff({ role: "ORGANIZER", via: "global" }), true)
+assert.equal(canManageElectionStaff({ role: "ORGANIZER", via: "member" }), false, "election organizer")
+assert.equal(canManageElectionStaff({ role: "VIEWER", via: "global" }), false)
+
+// ─── staffLookupOutcome ───────────────────────────────────────────────────────
+{
+  const a = (role: "ADMIN" | "ORGANIZER" | "VIEWER" | "SYSTEM", ids: string[] = []) => ({ role, memberElectionIds: ids })
+  assert.deepEqual(staffLookupOutcome(null, "e1", "ORGANIZER"), { outcome: "new" })
+  assert.deepEqual(staffLookupOutcome(a("ORGANIZER", ["e1"]), "e1", "VIEWER"), { outcome: "already_here" })
+  assert.deepEqual(staffLookupOutcome(a("ORGANIZER", ["e2"]), "e1", "ORGANIZER"), { outcome: "assignable" }, "organizer assigned elsewhere")
+  assert.deepEqual(staffLookupOutcome(a("ORGANIZER"), "e1", "VIEWER"), { outcome: "assignable" })
+  assert.deepEqual(staffLookupOutcome(a("VIEWER", ["e2"]), "e1", "VIEWER"), { outcome: "assignable" }, "viewer assigned elsewhere")
+  assert.deepEqual(staffLookupOutcome(a("VIEWER"), "e1", "ORGANIZER"), { outcome: "not_assignable", message: VIEWER_ACCOUNT_MESSAGE })
+  assert.deepEqual(staffLookupOutcome(a("ADMIN"), "e1", "VIEWER"), { outcome: "not_assignable", message: ADMIN_ACCOUNT_MESSAGE })
+  assert.deepEqual(staffLookupOutcome(a("SYSTEM"), "e1", "VIEWER"), { outcome: "not_assignable", message: ADMIN_ACCOUNT_MESSAGE })
 }
 
 console.log("electionAccessRules: all tests passed")

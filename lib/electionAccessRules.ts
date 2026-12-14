@@ -82,3 +82,33 @@ export function viewerLookupOutcome(
 }
 
 export const VIEWER_NOT_ASSIGNABLE_MESSAGE = "This person can't be added from here. Ask an admin."
+
+/**
+ * Who may add organizers to an election and pick from every staff account:
+ * admins and global organizers. Election-assigned organizers add viewers only.
+ */
+export function canManageElectionStaff(access: { role: ElectionRole; via: AccessVia }): boolean {
+  return access.role === "ADMIN" || (access.role === "ORGANIZER" && access.via === "global")
+}
+
+export type StaffLookup = { outcome: ViewerLookupOutcome; message?: string }
+
+export const ADMIN_ACCOUNT_MESSAGE = "Admins already have access to every election."
+export const VIEWER_ACCOUNT_MESSAGE =
+  "This is a viewer account, so it can only be added as a viewer. An admin can change the account's role on the Users page."
+
+/**
+ * Lookup for an admin or global organizer adding someone by email with a chosen role.
+ * Any organizer or viewer account may be added, with a role it can hold.
+ */
+export function staffLookupOutcome(
+  account: { role: AccountRole; memberElectionIds: string[] } | null,
+  electionId: string,
+  role: MemberRole,
+): StaffLookup {
+  if (!account) return { outcome: "new" }
+  if (account.memberElectionIds.includes(electionId)) return { outcome: "already_here" }
+  if (account.role === "ADMIN" || account.role === "SYSTEM") return { outcome: "not_assignable", message: ADMIN_ACCOUNT_MESSAGE }
+  if (!allowedMemberRoles(account.role).includes(role)) return { outcome: "not_assignable", message: VIEWER_ACCOUNT_MESSAGE }
+  return { outcome: "assignable" }
+}

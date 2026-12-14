@@ -8,10 +8,12 @@ import { recordActivity } from "@/lib/recordActivity"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import {
   allowedMemberRoles,
+  staffLookupOutcome,
   viewerLookupOutcome,
+  VIEWER_NOT_ASSIGNABLE_MESSAGE,
   type AccountRole,
   type MemberRole,
-  type ViewerLookupOutcome,
+  type StaffLookup,
 } from "@/lib/electionAccessRules"
 
 export type ElectionMemberRow = {
@@ -73,34 +75,53 @@ async function findAccountByEmail(email: string) {
   })
 }
 
-/** Outcome of adding this email as a viewer of the election; reveals nothing else. */
-export async function lookupViewerForElection(electionId: string, email: string): Promise<ViewerLookupOutcome> {
+/**
+ * Outcome of adding this email to the election with `role`. Election organizers
+ * (`manage` false) add viewers only, and learn nothing about the account beyond the
+ * outcome. Admins and global organizers (`manage` true) may add any organizer or
+ * viewer account with a role it can hold.
+ */
+export async function lookupMemberForElection(
+  electionId: string,
+  email: string,
+  role: MemberRole,
+  manage: boolean,
+): Promise<StaffLookup> {
   const account = await findAccountByEmail(email)
-  return viewerLookupOutcome(
-    account
-      ? { role: account.role, global: account.global, memberElectionIds: account.memberships.map((m) => m.electionId) }
-      : null,
-    electionId,
-  )
+  return decideAdd(account, electionId, role, manage)
+}
+
+type AccountForAdd = { role: AccountRole; global: boolean; memberships: { electionId: string }[] } | null
+
+function decideAdd(account: AccountForAdd, electionId: string, role: MemberRole, manage: boolean): StaffLookup {
+  const facts = account
+    ? { role: account.role, global: account.global, memberElectionIds: account.memberships.map((m) => m.electionId) }
+    : null
+  if (manage) return staffLookupOutcome(facts, electionId, role)
+  if (role !== "VIEWER") return { outcome: "not_assignable", message: VIEWER_NOT_ASSIGNABLE_MESSAGE }
+  const outcome = viewerLookupOutcome(facts, electionId)
+  return outcome === "not_assignable" ? { outcome, message: VIEWER_NOT_ASSIGNABLE_MESSAGE } : { outcome }
 }
 
 /**
- * Organizer "add a viewer by email": invite a new viewer account, or claim an existing
- * viewer with no assignments. The decision is made again inside the transaction, with
- * the account row locked, so two organizers can't claim the same viewer at once.
+ * People tab "add by email": invite a new account (its account role is `role`), or
+ * add an existing one. The decision is made again inside the transaction, with the
+ * account row locked, so two organizers can't claim the same viewer at once.
  */
-export async function addViewerByEmail(
+export async function addMemberByEmail(
   election: { id: string; title: string },
   email: string,
+  role: MemberRole,
+  manage: boolean,
   session: SessionPayload,
-): Promise<ViewerLookupOutcome> {
+): Promise<StaffLookup> {
   const invitedBy: "administrator" | "organizer" = session.role === "ADMIN" ? "administrator" : "organizer"
   const cleanEmail = normalizeEmail(email)
 
   type TxResult =
     | { outcome: "new"; user: { id: string; email: string }; setupToken: string }
     | { outcome: "assignable"; user: { id: string; email: string } }
-    | { outcome: "already_here" | "not_assignable" }
+    | { outcome: "already_here" | "not_assignable"; message?: string }
 
   const result = await db.$transaction(async (tx): Promise<TxResult> => {
     const existing = await tx.adminUser.findFirst({
@@ -109,11 +130,13 @@ export async function addViewerByEmail(
     })
 
     if (!existing) {
+      const decision = decideAdd(null, election.id, role, manage)
+      if (decision.outcome !== "new") return { outcome: "not_assignable", message: decision.message }
       const { raw, hash, expiresAt } = generateInvitationToken()
       const user = await tx.adminUser.create({
         data: {
           email: cleanEmail,
-          role: "VIEWER",
+          role,
           global: false,
           invitationTokenHash: hash,
           invitationExpiresAt: expiresAt,
@@ -123,7 +146,7 @@ export async function addViewerByEmail(
         select: { id: true, email: true },
       })
       await tx.electionMember.create({
-        data: { electionId: election.id, userId: user.id, role: "VIEWER", addedById: session.sub },
+        data: { electionId: election.id, userId: user.id, role, addedById: session.sub },
       })
       return { outcome: "new", user, setupToken: raw }
     }
@@ -133,14 +156,13 @@ export async function addViewerByEmail(
       where: { id: existing.id },
       select: { id: true, email: true, role: true, global: true, memberships: { select: { electionId: true } } },
     })
-    const outcome = viewerLookupOutcome(
-      { role: account.role, global: account.global, memberElectionIds: account.memberships.map((m) => m.electionId) },
-      election.id,
-    )
-    if (outcome === "already_here" || outcome === "not_assignable") return { outcome }
-    if (outcome !== "assignable") return { outcome: "not_assignable" } // "new" can't happen here
+    const decision = decideAdd(account, election.id, role, manage)
+    if (decision.outcome === "already_here" || decision.outcome === "not_assignable") {
+      return { outcome: decision.outcome, message: decision.message }
+    }
+    if (decision.outcome !== "assignable") return { outcome: "not_assignable" } // "new" can't happen here
     await tx.electionMember.create({
-      data: { electionId: election.id, userId: account.id, role: "VIEWER", addedById: session.sub },
+      data: { electionId: election.id, userId: account.id, role, addedById: session.sub },
     })
     return { outcome: "assignable", user: { id: account.id, email: account.email } }
   })
@@ -154,19 +176,19 @@ export async function addViewerByEmail(
     })
     await recordActivity({
       session,
-      action: "election.viewer_invite",
+      action: role === "ORGANIZER" ? "election.organizer_invite" : "election.viewer_invite",
       electionId: election.id,
       targetType: "user",
       targetId: result.user.id,
       targetLabel: result.user.email,
-      metadata: { role: "VIEWER" },
+      metadata: { role },
     })
   } else if (result.outcome === "assignable") {
     await sendElectionAccessGranted({
       recipientEmail: result.user.email,
       electionTitle: election.title,
-      electionLink: absolutizeUrl(`/elections/${election.id}/results`),
-      role: "VIEWER",
+      electionLink: absolutizeUrl(role === "ORGANIZER" ? `/elections/${election.id}` : `/elections/${election.id}/results`),
+      role,
     })
     await recordActivity({
       session,
@@ -175,10 +197,12 @@ export async function addViewerByEmail(
       targetType: "user",
       targetId: result.user.id,
       targetLabel: result.user.email,
-      metadata: { role: "VIEWER", via: "claim" },
+      metadata: { role, via: "email" },
     })
   }
-  return result.outcome
+  return result.outcome === "new" || result.outcome === "assignable"
+    ? { outcome: result.outcome }
+    : { outcome: result.outcome, ...(result.message ? { message: result.message } : {}) }
 }
 
 // ─── People chosen while creating an election (admin only) ───────────────────
