@@ -250,8 +250,6 @@ type Wording = {
   introRestHtml: string | null
 }
 
-const BUILTIN_WORDING: Wording = { subject: null, introHtml: null, closingHtml: null, introFirstHtml: null, introRestHtml: null }
-
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
 const strongInk = (v: string) => `<strong style="color:${C.ink};">${v}</strong>`
 
@@ -436,7 +434,7 @@ function buildReminderFinalHtml(p: Payload, tz: string, branding: ResolvedBrandi
   `)
 }
 
-function buildResultsHtml(p: Payload, tz: string, branding: ResolvedBranding): string {
+function buildResultsHtml(p: Payload, tz: string, branding: ResolvedBranding, w: Wording): string {
   const title = escapeHtml(p.electionTitle)
   const closeStr = p.endsAt ? formatDateInTz(p.endsAt, tz) : null
   const r = p.results
@@ -492,29 +490,34 @@ function buildResultsHtml(p: Payload, tz: string, branding: ResolvedBranding): s
     </td></tr>`
   }).join("")
 
+  // Closing under a divider (built-in: "Thank you to everyone who participated."); none if emptied.
+  const closingRow = w.closingHtml === "" ? "" : `<tr><td style="padding:16px 32px 24px;">
+      <hr style="border:none;border-top:1px solid ${C.line};margin:0 0 18px;" />
+      ${w.closingHtml === null
+        ? `<p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12.5px;color:${C.muted};line-height:1.6;">Thank you to everyone who participated.</p>`
+        : `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12.5px;color:${C.muted};line-height:1.6;">${w.closingHtml}</div>`}
+    </td></tr>`
+
   return emailWrapper(`
     ${brandRow(branding)}
     ${logoRow(p.emailLogoUrl)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">The results are in</h1>
-      <p style="margin:0 0 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
+      ${w.introHtml ?? `<p style="margin:0 0 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
         ${title} has closed. Here's a summary of how everyone voted.
-      </p>
+      </p>`}
     </td></tr>
     ${turnoutBlock}
     ${questionSections}
     ${uncontestedSection}
-    <tr><td style="padding:16px 32px 24px;">
-      <hr style="border:none;border-top:1px solid ${C.line};margin:0 0 18px;" />
-      <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12.5px;color:${C.muted};line-height:1.6;">Thank you to everyone who participated.</p>
-    </td></tr>
+    ${closingRow}
   `)
 }
 
 function buildHtml(payload: Payload, mode: EmailMode, tz: string, branding: ResolvedBranding, w: Wording): string {
   if (mode === "reminder-early") return buildReminderEarlyHtml(payload, tz, branding, w)
   if (mode === "reminder-final") return buildReminderFinalHtml(payload, tz, branding, w)
-  if (mode === "results") return buildResultsHtml(payload, tz, branding)
+  if (mode === "results") return buildResultsHtml(payload, tz, branding, w)
   return buildInviteHtml(payload, tz, branding, w)
 }
 
@@ -527,7 +530,6 @@ const MODE_TEMPLATE: Record<EmailMode, TemplateKey> = {
 
 /** Wording for a sendBallotInvitation email: the election's, else the system's. */
 async function payloadWording(p: Payload, mode: EmailMode, tz: string, branding: ResolvedBranding): Promise<Wording> {
-  if (mode === "results") return BUILTIN_WORDING
   const key = MODE_TEMPLATE[mode]
   const t = p.templateText ?? (await resolveEmailTemplate(p.templateElectionId ?? p.electionId ?? null, key))
   return wording(key, t, {

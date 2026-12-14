@@ -63,6 +63,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       emailFooter: election.emailFooter,
       endsAt: election.endsAt?.toISOString(),
       results: { totalVoters: raw.totalVoters, votedCount: raw.votedCount, turnoutPct, questions },
+      templateElectionId: electionId,
     },
     "results"
   )

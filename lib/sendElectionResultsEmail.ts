@@ -81,6 +81,7 @@ export async function sendElectionResultsEmail(
         emailFooter: election.emailFooter,
         endsAt: election.endsAt?.toISOString(),
         results: resultsPayload,
+        templateElectionId: election.id,
       },
       "results"
     )

@@ -296,6 +296,12 @@ const CASES: Case[] = [
     run: (m) => m.sendBallotInvitation({ ...invitePayload, endsAt: null }, "reminder-final"),
   },
   {
+    name: "custom-results",
+    overrides: [{ key: "results", subject: "{{org_name}} results — {{election_title}}", intro: "Voting in {{election_title}} has ended.\n\nFull details are on the website. {{voter_name}}", closing: "With thanks,\n{{org_name}}" }],
+    run: (m) => m.sendBallotInvitation({ ...invitePayload, results }, "results"),
+  },
+  { name: "custom-results-no-closing", overrides: [{ key: "results", closing: "" }], run: (m) => m.sendBallotInvitation({ ...invitePayload, results }, "results") },
+  {
     name: "ballot-recovery-no-close",
     run: (m) => (m.sendBallotRecoveryLink as (a: unknown) => Promise<void>)({
       voter: { name: "Alex", email: "a@example.org" },
