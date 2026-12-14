@@ -159,13 +159,20 @@ export type Payload = {
 }
 
 
-// Built-in subjects. The old per-election subject (and its "Reminder: …" and
+// Built-in subjects (= BUILTIN[key].subject in lib/emailTemplates.ts, with the
+// title filled in). The old per-election subject (and its "Reminder: …" and
 // "Closing in 24 hours: …" forms) now lives in the election's template overrides.
-function buildSubject(mode: EmailMode, electionTitle: string): string {
-  if (mode === "invite") return `You're invited to vote: ${electionTitle}`
-  if (mode === "reminder-early") return `Reminder — you haven't voted yet: ${electionTitle}`
-  if (mode === "results") return `Results: ${electionTitle}`
-  return `Closing in 24 hours: ${electionTitle}`
+const BUILTIN_SUBJECT: Record<TemplateKey, (title: string) => string> = {
+  invite: (t) => `You're invited to vote: ${t}`,
+  reminder_early: (t) => `Reminder — you haven't voted yet: ${t}`,
+  reminder_final: (t) => `Closing in 24 hours: ${t}`,
+  results: (t) => `Results: ${t}`,
+  ballot_reset: (t) => `Important — please recast your vote for ${t}`,
+  receipt: (t) => `Your ballot receipt — ${t}`,
+  ballot_replaced: (t) => `Your ballot has been replaced — ${t}`,
+  voting_postponed: (t) => `Voting postponed — ${t}`,
+  deadline_extended: (t) => `Voting deadline extended — ${t}`,
+  ballot_recovery: (t) => `Your ballot link for ${t}`,
 }
 
 // Hex values for email clients that don't support oklch or CSS variables
@@ -555,7 +562,7 @@ async function payloadWording(p: Payload, mode: EmailMode, tz: string, branding:
 }
 
 function payloadSubject(p: Payload, mode: EmailMode, w: Wording): string {
-  return w.subject ?? buildSubject(mode, p.electionTitle)
+  return w.subject ?? BUILTIN_SUBJECT[MODE_TEMPLATE[mode]](p.electionTitle)
 }
 
 export type SendClassification = "ok" | "quota" | "transient" | "permanent"
@@ -994,7 +1001,7 @@ export async function sendBallotResetNotices(voters: BallotResetVoter[], electio
   const results = await Promise.allSettled(
     voters.map(async (v) => {
       const w = wording("ballot_reset", t, { voter_name: v.name, election_title: election.title, org_name: branding.orgName })
-      const subject = w.subject ?? `Important — please recast your vote for ${election.title}`
+      const subject = w.subject ?? BUILTIN_SUBJECT.ballot_reset(election.title)
       return sendRawEmail(config, v.email, subject, buildBallotResetHtml(v, election, branding, w))
     })
   )
@@ -1408,7 +1415,7 @@ export async function sendBallotReceipt(payload: BallotReceiptPayload): Promise<
   return sendRawEmail(
     config,
     payload.voterEmail,
-    w.subject ?? `Your ballot receipt — ${payload.electionTitle}`,
+    w.subject ?? BUILTIN_SUBJECT.receipt(payload.electionTitle),
     buildBallotReceiptHtml(payload, branding, w),
   )
 }
@@ -1431,7 +1438,7 @@ export async function sendBallotReplacedNotice(payload: BallotReceiptPayload): P
   return sendRawEmail(
     config,
     payload.voterEmail,
-    w.subject ?? `Your ballot has been replaced — ${payload.electionTitle}`,
+    w.subject ?? BUILTIN_SUBJECT.ballot_replaced(payload.electionTitle),
     buildBallotReplacedNoticeHtml(payload, branding, w),
   )
 }
@@ -1572,7 +1579,7 @@ export async function sendActivationCancelledVoterNotices(
   const results = await Promise.allSettled(
     voters.map(async (v) => {
       const w = wording("voting_postponed", t, { voter_name: v.name, election_title: electionTitle, org_name: branding.orgName })
-      const subject = w.subject ?? `Voting postponed — ${electionTitle}`
+      const subject = w.subject ?? BUILTIN_SUBJECT.voting_postponed(electionTitle)
       return sendRawEmail(config, v.email, subject, buildActivationCancelledVoterHtml(v, electionTitle, branding, w))
     })
   )
@@ -1742,7 +1749,7 @@ export async function sendElectionExtendedNoticeToUnvoted(
       const w = wording("deadline_extended", t, {
         voter_name: voter.name, election_title: election.title, closing_time: closingTime, org_name: branding.orgName,
       })
-      const subject = w.subject ?? `Voting deadline extended — ${election.title}`
+      const subject = w.subject ?? BUILTIN_SUBJECT.deadline_extended(election.title)
       const html = buildElectionExtendedVoterHtml(voter, election, newEndsAt.toISOString(), magicLink, tz, branding, w)
       const result = await sendRawEmail(config, voter.email, subject, html)
       if (result.error) {
@@ -1847,10 +1854,119 @@ export async function sendBallotRecoveryLink({
     closing_time: closingTimeValue(election.endsAt, tz),
     org_name: branding.orgName,
   })
-  const subject = w.subject ?? `Your ballot link for ${election.title}`
+  const subject = w.subject ?? BUILTIN_SUBJECT.ballot_recovery(election.title)
   const html = buildBallotRecoveryHtml(voter, election, magicLink, tz, branding, w)
   const result = await sendRawEmail(config, voter.email, subject, html)
   if (result.error) {
     console.error(`[sendBallotRecoveryLink] send failed for ${voter.email}:`, result.error)
   }
+}
+
+// ─── Template editor: preview and test send ──────────────────────────────────
+
+/** Sample data for rendering a voter email outside a real send. */
+export type VoterEmailSample = {
+  electionId: string | null
+  voterName: string
+  electionTitle: string
+  endsAt: Date | null
+  emailLogoUrl: string | null
+  brandLogoUrl: string | null
+  magicLink: string
+  daysLeft: number
+  votedCount: number
+  totalVoters: number
+  results: NonNullable<Payload["results"]>
+  receiptCode: string
+  allowBallotReplacement: boolean
+}
+
+/**
+ * Render one voter email exactly as a send would, with sample data and the given
+ * wording (unsaved editor text). Uses the same builders as the real sends.
+ */
+export async function renderVoterEmail(
+  key: TemplateKey,
+  sample: VoterEmailSample,
+  text: ResolvedTemplate,
+): Promise<{ subject: string; html: string }> {
+  const [tz, branding] = await Promise.all([getDisplayTimeZone(), getResolvedBranding(sample.brandLogoUrl)])
+  const values: PlaceholderValues = {
+    voter_name: sample.voterName,
+    election_title: sample.electionTitle,
+    closing_time: closingTimeValue(sample.endsAt, tz),
+    days_left: daysLeftText(sample.daysLeft),
+    org_name: branding.orgName,
+  }
+  const w = wording(key, text, values)
+  const subject = w.subject ?? BUILTIN_SUBJECT[key](sample.electionTitle)
+  const endsAtIso = sample.endsAt?.toISOString() ?? null
+  const voter = { name: sample.voterName, email: "voter@example.invalid", magicLink: sample.magicLink }
+  const election = {
+    id: sample.electionId ?? "preview",
+    title: sample.electionTitle,
+    endsAt: sample.endsAt,
+    emailLogoUrl: sample.emailLogoUrl,
+    brandLogoUrl: sample.brandLogoUrl,
+  }
+  const receipt: BallotReceiptPayload = {
+    voterName: sample.voterName,
+    voterEmail: voter.email,
+    electionTitle: sample.electionTitle,
+    receiptCode: sample.receiptCode,
+    electionId: election.id,
+    allowBallotReplacement: sample.allowBallotReplacement,
+  }
+  const modeFor: Partial<Record<TemplateKey, EmailMode>> = {
+    invite: "invite", reminder_early: "reminder-early", reminder_final: "reminder-final", results: "results",
+  }
+  const mode = modeFor[key]
+  if (mode) {
+    const payload: Payload = {
+      voterName: sample.voterName,
+      voterEmail: voter.email,
+      electionTitle: sample.electionTitle,
+      magicLink: sample.magicLink,
+      emailLogoUrl: sample.emailLogoUrl,
+      brandLogoUrl: sample.brandLogoUrl,
+      endsAt: endsAtIso,
+      daysLeft: sample.daysLeft,
+      votedCount: sample.votedCount,
+      totalVoters: sample.totalVoters,
+      results: sample.results,
+    }
+    return { subject, html: buildHtml(payload, mode, tz, branding, w) }
+  }
+  switch (key) {
+    case "receipt":
+      return { subject, html: buildBallotReceiptHtml(receipt, branding, w) }
+    case "ballot_replaced":
+      return { subject, html: buildBallotReplacedNoticeHtml(receipt, branding, w) }
+    case "ballot_reset":
+      return { subject, html: buildBallotResetHtml(voter, election, branding, w) }
+    case "voting_postponed":
+      return { subject, html: buildActivationCancelledVoterHtml(voter, sample.electionTitle, branding, w) }
+    case "deadline_extended":
+      return {
+        subject,
+        html: buildElectionExtendedVoterHtml(
+          { id: "preview", ...voter }, election, endsAtIso ?? new Date().toISOString(), sample.magicLink, tz, branding, w,
+        ),
+      }
+    case "ballot_recovery":
+      return { subject, html: buildBallotRecoveryHtml(voter, election, sample.magicLink, tz, branding, w) }
+    default:
+      throw new Error(`No renderer for template ${key}`)
+  }
+}
+
+/** Send a rendered sample to `to` with "[Test] " before the subject. */
+export async function sendTestVoterEmail(
+  to: string,
+  key: TemplateKey,
+  sample: VoterEmailSample,
+  text: ResolvedTemplate,
+): Promise<{ error: string | null }> {
+  const [{ subject, html }, config] = await Promise.all([renderVoterEmail(key, sample, text), getAllEmailConfig()])
+  return sendRawEmail(config, to, `[Test] ${subject}`, html)
 }

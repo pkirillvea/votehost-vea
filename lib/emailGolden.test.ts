@@ -393,12 +393,35 @@ async function main() {
       fs.writeFileSync(`${file}.actual`, actual)
     }
   }
+  // Every template: the built-in subject the editor shows is the one sent, and
+  // built-in wording stored as an override renders byte-identically to untouched.
+  const T = await import("./emailTemplates")
+  state.settings = { ...BASE_SETTINGS }
+  state.electionEmailTemplates = []
+  invalidateSystemBrandingCache()
+  invalidateTimezoneCache()
+  const sample: Parameters<typeof m.renderVoterEmail>[1] = {
+    electionId: "e1", voterName: TRICKY_NAME, electionTitle: TRICKY_TITLE, endsAt: new Date(ENDS),
+    emailLogoUrl: "/api/files/header.png", brandLogoUrl: null, magicLink: "https://vote.example.org/vote/fixed-token",
+    daysLeft: 3, votedCount: 41, totalVoters: 120, results, receiptCode: "ABCD-EFGH-JKLM", allowBallotReplacement: true,
+  }
+  for (const key of T.TEMPLATE_KEYS) {
+    const asSource = (source: "builtin" | "system") =>
+      Object.fromEntries(T.TEMPLATE_FIELDS.map((f) => [f, { text: T.BUILTIN[key][f], source }])) as Parameters<typeof m.renderVoterEmail>[2]
+    const untouched = await m.renderVoterEmail(key, sample, asSource("builtin"))
+    const stored = await m.renderVoterEmail(key, sample, asSource("system"))
+    const values = { voter_name: TRICKY_NAME, election_title: TRICKY_TITLE, closing_time: "x", days_left: "3 days", org_name: "x" }
+    assert.equal(untouched.subject, T.renderSubject(key, T.BUILTIN[key].subject, values), `${key}: built-in subject`)
+    assert.equal(stored.subject, untouched.subject, `${key}: stored built-in subject`)
+    assert.equal(stored.html, untouched.html, `${key}: stored built-in wording renders like untouched`)
+  }
+
   if (failures.length > 0) {
     console.error(`Email output changed for: ${failures.join(", ")}`)
     console.error(`Compare with: diff lib/__golden__/email/<name>.eml.html{,.actual}`)
     process.exit(1)
   }
-  console.log(`emailGolden: ${CASES.length} voter emails match byte for byte`)
+  console.log(`emailGolden: ${CASES.length} voter emails match byte for byte; ${T.TEMPLATE_KEYS.length} built-in subjects and stored-built-in renders check out`)
 }
 
 main().catch((err) => { console.error(err); process.exit(1) })

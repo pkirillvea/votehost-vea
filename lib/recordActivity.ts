@@ -54,6 +54,10 @@ export type ActivityAction =
   | "user.delete"
   | "settings.general_update"
   | "settings.email_update"
+  | "settings.email_template_update" // system wording of a voter email saved
+  | "settings.email_template_reset"  // system wording back to built-in
+  | "election.email_template_update" // an election's wording of a voter email saved
+  | "election.email_template_reset"  // an election's wording back to the system wording
   | "settings.email_verify"
   | "settings.email_verify_failed"
   | "settings.security_update"
