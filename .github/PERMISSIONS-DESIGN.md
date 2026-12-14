@@ -218,7 +218,7 @@ Legend:
 | `auth/me` | GET | session | U + returns `global`, `canCreateElections` | drives nav and buttons |
 | `upload/image` | POST | ORGANIZER | U | not tied to an election |
 | `upload/image` | DELETE | ORGANIZER, any file | **changed**: refuse a file referenced by an election the caller can't access, or by the system brand logo (non-admin) | §6 R5 |
-| `upload/image/[filename]` | GET | ORGANIZER | U | UUID names; content is public on ballots anyway |
+| `upload/image/[filename]` | GET | ORGANIZER, any file | **changed**: same check as DELETE | this GET **deletes** the file (it's what `deleteImage()` calls); corrected after implementation |
 | `files/[filename]` | GET | public | U | serves ballot images to voters by design |
 | `admin/backup`, `admin/restore` | POST | ADMIN | U (format §1.3) | |
 | `settings/*`, `onboarding/*` | all | ADMIN / session | U | not election-scoped |

@@ -5,6 +5,7 @@ import { detectImageType, MAX_UPLOAD_BYTES } from "@/lib/uploads"
 import { writeFile, unlink } from "node:fs/promises"
 import { join } from "node:path"
 import { randomUUID } from "node:crypto"
+import { canDeleteUpload } from "@/lib/uploadDeleteAccess"
 
 const UPLOADS_DIR = join(process.cwd(), "public", "uploads")
 
@@ -55,6 +56,9 @@ export async function DELETE(req: Request) {
   const filename = searchParams.get("file")
   if (!filename || filename.includes("/") || filename.includes("..")) {
     return NextResponse.json({ error: "Invalid filename" }, { status: 400 })
+  }
+  if (!(await canDeleteUpload(filename, session))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 
   await unlink(join(UPLOADS_DIR, filename)).catch(() => undefined)

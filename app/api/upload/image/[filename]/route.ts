@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { requireRole } from "@/lib/auth"
 import { unlink } from "node:fs/promises"
 import { join } from "node:path"
+import { canDeleteUpload } from "@/lib/uploadDeleteAccess"
 
 const UPLOADS_DIR = join(process.cwd(), "public", "uploads")
 
@@ -13,6 +14,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ filenam
   const { filename } = await params
   if (filename.includes("/") || filename.includes("..")) {
     return NextResponse.json({ error: "Invalid filename" }, { status: 400 })
+  }
+  if (!(await canDeleteUpload(filename, session))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 
   await unlink(join(UPLOADS_DIR, filename)).catch(() => undefined)
