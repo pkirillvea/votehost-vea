@@ -100,10 +100,17 @@ To send one: branch from `upstream/main`, cherry-pick the fix commit (leave out 
 - **Bug:** a ballot submitted with every question left blank (possible when all questions are optional, such as a single optional comment question) stores a `BallotReceipt` but no `Vote` rows. `verify.mjs` counts ballots as the distinct `ballotId`s in the audit export's `votes` (`const uniqueBallots = groups.size`, line 386 on upstream `main`) and compares that with the number of receipts, so it prints `Counts match: NO ✗` for an election whose data is correct. Found on production during the deploy's verification: an election with one optional comment question and one blank ballot showed 0 ballots against 1 receipt, while its hash matched. Also, receipts were matched with `some()`, so one receipt "matched" two identical ballots.
 - **Fix:** receipts whose hash is the empty ballot's, `sha256("[]")`, count as blank ballots; no ballot with vote rows can have that hash. Ballots and receipts are matched one-to-one by hash both ways, with a new "All receipts have a ballot" line, so a ballot whose rows are missing still fails. The README copy is updated, and `lib/verifyScript.test.ts` runs the script on fixtures. Upstream has the same code.
 
+## 10. Results email shows HTML entities in the election title
+
+- **Status:** fixed on branch `vea/email-templates` (under review). Not sent upstream yet.
+- **Commit:** `fix(email): escape the election title once in the results email`. It touches `lib/email.ts` only.
+- **Bug:** `buildResultsHtml` escapes the title into `title` and then escapes `title` again in the intro line. A title containing `&`, `<`, `>`, `"` or `'` arrives as entities: "Board & Officers" shows as "Board &amp; Officers has closed." The subject line is not affected.
+- **Fix:** use the already-escaped `title` in the intro line.
+- **To verify:** name an election `A & B`, close it with results emails on, and open the email: the intro reads "A & B has closed."
+
 ## 13. The audit export lets anyone holding a receipt code read that ballot
 
 - **Status:** fixed on `vea/export-no-receipt-codes` (2026-12-18), not merged to `vea/main` or sent upstream yet. Draft: `.github/pr-drafts/audit-export-no-receipt-codes.md`.
 - **Commit:** "fix(secrecy): leave receipt codes out of the audit export".
 - **Bug:** the audit export lists every current receipt as `{ receiptCode, ballotHash }`, next to every ballot's choices in `votes`, grouped by `ballotId`. Anyone with the export and a voter's receipt code finds the code's hash, hashes each ballot the way `verify.mjs` does, and reads that voter's choices. Receipt codes travel by email, so the mail provider holds every voter's address next to their code. Upstream's `SECURITY.md` states this ("cross-referencing the code against the published audit export") as accepted. The ballot hash is unsalted, but salting wouldn't help while the export pairs each code with its hash.
 - **Fix:** the export selects only `ballotHash` (ordered by hash, then the random row id), never `receiptCode`. `verify.mjs` matches receipts to ballots by hash and never read the codes, so it and its tests are unchanged. A static test (`lib/auditExportReceipts.test.ts`) keeps codes out of the route. `SECURITY.md` says the export is restricted to named auditors and that database access can still link a code to its ballot; the README says the same. Upstream has the same code.
-
