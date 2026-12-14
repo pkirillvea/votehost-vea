@@ -1,5 +1,23 @@
 # VoteHost Elections
 
+## About this fork
+
+This is VEA's fork of [Cableboy1515/VoteHost](https://github.com/Cableboy1515/VoteHost), the self-hosted election platform described below. We run it for our own elections.
+
+- **`main`** tracks upstream exactly and carries no local commits.
+- **`vea/main`** carries our changes, and is what we deploy.
+
+What this fork adds on `vea/main`:
+
+- **Branding:** a system-wide logo and organization name, with per-election overrides, used on voter pages and in emails.
+- **Manual reminders:** organizers can send a reminder to voters who haven't voted yet, on top of the scheduled ones.
+- **Uncontested races:** a ballot item for a candidate elected without opposition. It's shown to voters for information; no vote is cast or counted for it.
+- **Per-election permissions:** organizers and viewers can be assigned to individual elections instead of seeing every election. Admins manage this from each election's People tab and from the user editor.
+
+Bug fixes that apply to upstream are kept as separate commits and sent back to Cableboy1515/VoteHost as pull requests. The rest of this README is upstream's and describes VoteHost in general.
+
+---
+
 VoteHost Elections is a self-hosted election platform for organizations that need secure, private voting without relying on third-party services. Admins manage elections and voters through a web panel; voters receive a magic link by email and cast their ballot anonymously without creating an account.
 
 Designed to run on a Raspberry Pi, mini PC, VPS, or Proxmox LXC.

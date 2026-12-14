@@ -45,6 +45,7 @@ next-env.d.ts
 
 # AI / dev-personal — not needed by self-hosters
 CLAUDE.md
+CLAUDE.local.md
 AGENTS.md
 .claude/
 .cursor/
