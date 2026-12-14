@@ -107,7 +107,7 @@ export default function PeopleManager({ electionId, isAdmin, initialMembers, glo
     <div className="space-y-5">
       <Toaster />
 
-      <div className="bg-vh-surface rounded-[14px] overflow-hidden" style={{ border: "1px solid var(--vh-line)" }}>
+      <div className="bg-vh-surface rounded-[14px] overflow-x-auto" style={{ border: "1px solid var(--vh-line)" }}>
         <Table>
           <TableHeader>
             <TableRow>
@@ -132,7 +132,7 @@ export default function PeopleManager({ electionId, isAdmin, initialMembers, glo
                 <TableCell>
                   {isAdmin && m.accountRole === "ORGANIZER" ? (
                     <Select value={m.role} onValueChange={(v) => handleRoleChange(m.userId, v as MemberRole)}>
-                      <SelectTrigger className="w-[130px]"><SelectValue /></SelectTrigger>
+                      <SelectTrigger className="w-[130px]"><SelectValue>{(v) => ROLE_LABEL[v as MemberRole]}</SelectValue></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="ORGANIZER">Organizer</SelectItem>
                         <SelectItem value="VIEWER">Viewer</SelectItem>
@@ -213,7 +213,7 @@ export default function PeopleManager({ electionId, isAdmin, initialMembers, glo
                   if (accounts.find((a) => a.id === id)?.role === "VIEWER") setAccountRole("VIEWER")
                 }}
               >
-                <SelectTrigger><SelectValue placeholder="Choose an account" /></SelectTrigger>
+                <SelectTrigger><SelectValue>{(v) => accounts.find((a) => a.id === v)?.email ?? "Choose an account"}</SelectValue></SelectTrigger>
                 <SelectContent>
                   {accounts.map((a) => (
                     <SelectItem key={a.id} value={a.id}>
@@ -226,7 +226,7 @@ export default function PeopleManager({ electionId, isAdmin, initialMembers, glo
             <div className="space-y-1">
               <Label>Role here</Label>
               <Select value={accountRole} onValueChange={(v) => setAccountRole(v as MemberRole)}>
-                <SelectTrigger className="w-[140px]"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="w-[140px]"><SelectValue>{(v) => ROLE_LABEL[v as MemberRole]}</SelectValue></SelectTrigger>
                 <SelectContent>
                   {selectedAccount?.role !== "VIEWER" && <SelectItem value="ORGANIZER">Organizer</SelectItem>}
                   <SelectItem value="VIEWER">Viewer</SelectItem>

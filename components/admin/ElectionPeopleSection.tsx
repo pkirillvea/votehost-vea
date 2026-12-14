@@ -115,7 +115,7 @@ export default function ElectionPeopleSection({
                 if (accounts.find((a) => a.id === id)?.role === "VIEWER") setAccountRole("VIEWER")
               }}
             >
-              <SelectTrigger><SelectValue placeholder="Choose an account" /></SelectTrigger>
+              <SelectTrigger><SelectValue>{(v) => accounts.find((a) => a.id === v)?.email ?? "Choose an account"}</SelectValue></SelectTrigger>
               <SelectContent>
                 {available.map((a) => (
                   <SelectItem key={a.id} value={a.id}>
@@ -126,7 +126,7 @@ export default function ElectionPeopleSection({
             </Select>
           </div>
           <Select value={accountRole} onValueChange={(v) => setAccountRole(v as MemberRole)}>
-            <SelectTrigger className="w-[140px]"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="w-[140px]"><SelectValue>{(v) => ROLE_LABEL[v as MemberRole]}</SelectValue></SelectTrigger>
             <SelectContent>
               {selected?.role !== "VIEWER" && <SelectItem value="ORGANIZER">Organizer</SelectItem>}
               <SelectItem value="VIEWER">Viewer</SelectItem>
@@ -153,7 +153,7 @@ export default function ElectionPeopleSection({
           />
         </div>
         <Select value={emailRole} onValueChange={(v) => setEmailRole(v as MemberRole)}>
-          <SelectTrigger className="w-[140px]"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="w-[140px]"><SelectValue>{(v) => ROLE_LABEL[v as MemberRole]}</SelectValue></SelectTrigger>
           <SelectContent>
             <SelectItem value="ORGANIZER">Organizer</SelectItem>
             <SelectItem value="VIEWER">Viewer</SelectItem>

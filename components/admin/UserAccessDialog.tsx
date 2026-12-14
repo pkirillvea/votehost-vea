@@ -106,7 +106,7 @@ export default function UserAccessDialog({
                     </span>
                     {on && canOrganize && (
                       <Select value={roles[e.id]} onValueChange={(v) => setRoles((r) => ({ ...r, [e.id]: v as MemberRole }))}>
-                        <SelectTrigger className="w-[120px] h-7 text-sm"><SelectValue /></SelectTrigger>
+                        <SelectTrigger className="w-[120px] h-7 text-sm"><SelectValue>{(v) => (v === "ORGANIZER" ? "Organizer" : "Viewer")}</SelectValue></SelectTrigger>
                         <SelectContent>
                           <SelectItem value="ORGANIZER">Organizer</SelectItem>
                           <SelectItem value="VIEWER">Viewer</SelectItem>
