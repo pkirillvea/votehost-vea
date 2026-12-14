@@ -8,7 +8,7 @@ import {
   isEmailConfigured,
 } from "@/lib/email"
 import { sendReminderToVoter } from "@/lib/reminderSend"
-import { getStaffRecipients, getViewerPlusRecipients } from "@/lib/staffRecipients"
+import { getElectionStaffRecipients } from "@/lib/electionAccess"
 import { purgeElectionImages } from "@/lib/imageRetention"
 import { autoCompleteElections } from "@/lib/autoCompleteElections"
 import { autoActivateElections } from "@/lib/autoActivateElections"
@@ -49,10 +49,8 @@ export async function POST(req: Request) {
 
   let totalSent = 0
   const errors: string[] = []
-  // staffRecipients (Admin+Organizer) is used for action-required notices (closing-soon, etc.)
-  // viewerPlusRecipients (Admin+Organizer+Viewer) is used for informational completion notices.
-  const staffRecipients = await getStaffRecipients()
-  const viewerPlusRecipients = await getViewerPlusRecipients()
+  // Staff notices go to that election's staff: "action" (admins + organizers) for
+  // things to do, "info" (admins + organizers + viewers) for completion notices.
 
   for (const election of elections) {
     const msUntilEnd = election.endsAt!.getTime() - now.getTime()
@@ -65,7 +63,7 @@ export async function POST(req: Request) {
       try {
         await sendElectionClosingSoonStaffNotice(
           { id: election.id, title: election.title, endsAt: election.endsAt },
-          staffRecipients,
+          await getElectionStaffRecipients(election.id, "action"),
           votedCount,
           totalVoters,
         )
@@ -161,7 +159,7 @@ export async function POST(req: Request) {
     try {
       await sendElectionCompletedStaffNotice(
         { id: election.id, title: election.title, endsAt: election.endsAt },
-        viewerPlusRecipients,
+        await getElectionStaffRecipients(election.id, "info"),
         votedCount,
         totalVoters,
       )
@@ -198,7 +196,7 @@ export async function POST(req: Request) {
     try {
       await sendDraftReminderStaffNotice(
         { id: election.id, title: election.title, startsAt: election.startsAt, autoActivate: election.autoActivate },
-        staffRecipients,
+        await getElectionStaffRecipients(election.id, "action"),
       )
       await db.election.update({
         where: { id: election.id },
@@ -236,7 +234,7 @@ export async function POST(req: Request) {
       try {
         await sendFullTurnoutStaffNotice(
           { id: election.id, title: election.title, endsAt: election.endsAt },
-          staffRecipients,
+          await getElectionStaffRecipients(election.id, "action"),
           voted.length,
           invited.length,
         )

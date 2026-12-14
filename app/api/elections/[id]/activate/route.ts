@@ -5,8 +5,7 @@ import { sendBallotInvitationsToUninvited } from "@/lib/sendBallotInvitationsToU
 import { startProgress, recordSent, recordFailed, finishProgress } from "@/lib/activationProgress"
 import { recordActivity } from "@/lib/recordActivity"
 import { sendElectionStartedStaffNotice } from "@/lib/email"
-import { getViewerPlusRecipients } from "@/lib/staffRecipients"
-import { requireElectionAccess } from "@/lib/electionAccess"
+import { getElectionStaffRecipients, requireElectionAccess } from "@/lib/electionAccess"
 
 export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id: electionId } = await params
@@ -69,7 +68,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   after(async () => {
     if (!election.startedEmailSentAt) {
       try {
-        const recipients = await getViewerPlusRecipients()
+        const recipients = await getElectionStaffRecipients(electionId, "info")
         await sendElectionStartedStaffNotice(
           { id: electionId, title: election.title, startsAt: now, endsAt: election.endsAt },
           recipients,

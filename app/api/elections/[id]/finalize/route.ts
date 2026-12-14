@@ -4,10 +4,9 @@ import { db } from "@/lib/db"
 import { computeTallyHash } from "@/lib/verification"
 import { sendElectionResultsEmail } from "@/lib/sendElectionResultsEmail"
 import { sendElectionCompletedStaffNotice } from "@/lib/email"
-import { getViewerPlusRecipients } from "@/lib/staffRecipients"
 import { recordActivity } from "@/lib/recordActivity"
 import { computeNormalizationManifestHash } from "@/lib/writeIn"
-import { requireElectionAccess } from "@/lib/electionAccess"
+import { getElectionStaffRecipients, requireElectionAccess } from "@/lib/electionAccess"
 
 /**
  * POST /api/elections/[id]/finalize
@@ -73,10 +72,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   // Stamp completionEmailSentAt now so the reminders sweep doesn't double-send.
   await db.election.update({ where: { id }, data: { completionEmailSentAt: now } })
 
-  // Send completed staff notice to Admin+Organizer+Viewer inline (don't wait for sweep).
+  // Send completed staff notice to the election's staff ("info") inline (don't wait for sweep).
   const [voters, viewerPlusRecipients, mergeCount] = await Promise.all([
     db.voter.findMany({ where: { electionId: id }, select: { hasVoted: true } }),
-    getViewerPlusRecipients(),
+    getElectionStaffRecipients(id, "info"),
     db.writeInMerge.count({ where: { electionId: id } }),
   ])
   const totalVoters = voters.length

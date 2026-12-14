@@ -4,7 +4,7 @@ import { BallotSubmissionSchema } from "@/lib/validations"
 import { rateLimit, rateLimitResponse } from "@/lib/rateLimit"
 import { generateBallotId, generateReceiptCode, computeBallotHash, normalizeReceiptCode, findBallotIdByHash } from "@/lib/verification"
 import { sendBallotReceipt, sendBallotReplacedNotice, sendFullTurnoutStaffNotice } from "@/lib/email"
-import { getStaffRecipients } from "@/lib/staffRecipients"
+import { getElectionStaffRecipients } from "@/lib/electionAccess"
 import { findVoterIdByToken } from "@/lib/voterToken"
 import { recordActivity } from "@/lib/recordActivity"
 import { getClientIp } from "@/lib/clientIp"
@@ -378,7 +378,7 @@ export async function POST(req: Request) {
     if (stamped.count !== 1) return
 
     try {
-      const recipients = await getStaffRecipients()
+      const recipients = await getElectionStaffRecipients(voter.election.id, "action")
       await sendFullTurnoutStaffNotice(
         { id: voter.election.id, title: voter.election.title, endsAt: voter.election.endsAt },
         recipients,

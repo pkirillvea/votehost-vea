@@ -4,7 +4,6 @@ import { join } from "node:path"
 import { db } from "@/lib/db"
 import { ElectionBaseSchema, ElectionSchema } from "@/lib/validations"
 import { sendElectionCompletedStaffNotice, sendElectionExtendedNoticeToUnvoted, sendElectionExtendedStaffNotice, sendElectionPendingReviewStaffNotice } from "@/lib/email"
-import { getStaffRecipients, getViewerPlusRecipients } from "@/lib/staffRecipients"
 import { canActivate, CANNOT_ACTIVATE_MESSAGES, contestedQuestionWhere } from "@/lib/canActivate"
 import { sendBallotInvitationsToUninvited } from "@/lib/sendBallotInvitationsToUninvited"
 import { computeTallyHash } from "@/lib/verification"
@@ -12,7 +11,7 @@ import { sendElectionResultsEmail } from "@/lib/sendElectionResultsEmail"
 import { recordActivity } from "@/lib/recordActivity"
 import { electionHasWriteIns } from "@/lib/writeIn"
 import { getSystemBrandLogoDeleteUrl } from "@/lib/systemBranding"
-import { requireElectionAccess } from "@/lib/electionAccess"
+import { getElectionStaffRecipients, requireElectionAccess } from "@/lib/electionAccess"
 import { canDeleteElection } from "@/lib/electionAccessRules"
 
 const UPLOADS_DIR = join(process.cwd(), "public", "uploads")
@@ -283,7 +282,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const oldEndsAt = before.endsAt
     sendElectionExtendedNoticeToUnvoted(id, newEndsAt)
       .catch((err) => console.error("[PATCH election] extended voter notice threw:", err))
-    getStaffRecipients()
+    getElectionStaffRecipients(id, "action")
       .then((recipients) =>
         sendElectionExtendedStaffNotice(
           { id: election.id, title: election.title },
@@ -315,7 +314,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     })
     const totalVoters = voters.length
     const votedCount = voters.filter((v) => v.hasVoted).length
-    getViewerPlusRecipients()
+    getElectionStaffRecipients(id, "info")
       .then((recipients) =>
         sendElectionCompletedStaffNotice(
           { id: election.id, title: election.title, endsAt: election.endsAt },
@@ -340,7 +339,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     })
     const totalVoters = voters.length
     const votedCount = voters.filter((v) => v.hasVoted).length
-    getStaffRecipients()
+    getElectionStaffRecipients(id, "action")
       .then((recipients) =>
         sendElectionPendingReviewStaffNotice(
           { id: election.id, title: election.title },

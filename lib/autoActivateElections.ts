@@ -1,7 +1,7 @@
 import { db } from "@/lib/db"
 import { canActivate, contestedQuestionWhere } from "@/lib/canActivate"
 import { sendBallotInvitation, sendAutoActivateFailedStaffNotice, sendElectionStartedStaffNotice } from "@/lib/email"
-import { getStaffRecipients, getViewerPlusRecipients } from "@/lib/staffRecipients"
+import { getElectionStaffRecipients } from "@/lib/electionAccess"
 import { generateVoterToken, appendVoterToken } from "@/lib/voterToken"
 import { recordActivity } from "@/lib/recordActivity"
 
@@ -22,8 +22,6 @@ export async function autoActivateElections(): Promise<string[]> {
 
   const activated: string[] = []
   const baseUrl = process.env.NEXTAUTH_URL ?? "http://localhost:3000"
-  const staffRecipients = await getStaffRecipients()
-  const viewerPlusRecipients = await getViewerPlusRecipients()
 
   for (const election of candidates) {
     const check = canActivate({
@@ -38,7 +36,7 @@ export async function autoActivateElections(): Promise<string[]> {
         try {
           await sendAutoActivateFailedStaffNotice(
             { id: election.id, title: election.title, startsAt: election.startsAt },
-            staffRecipients,
+            await getElectionStaffRecipients(election.id, "action"),
             check.reason,
           )
           await db.election.update({
@@ -85,7 +83,7 @@ export async function autoActivateElections(): Promise<string[]> {
         try {
           await sendElectionStartedStaffNotice(
             { id: election.id, title: election.title, startsAt: election.startsAt, endsAt: election.endsAt },
-            viewerPlusRecipients,
+            await getElectionStaffRecipients(election.id, "info"),
           )
           await db.election.update({ where: { id: election.id }, data: { startedEmailSentAt: now } })
         } catch (err) {

@@ -4,7 +4,7 @@ import { sendElectionResultsEmail } from "@/lib/sendElectionResultsEmail"
 import { recordActivity } from "@/lib/recordActivity"
 import { electionHasWriteIns } from "@/lib/writeIn"
 import { sendElectionCompletedStaffNotice, sendElectionPendingReviewStaffNotice } from "@/lib/email"
-import { getStaffRecipients, getViewerPlusRecipients } from "@/lib/staffRecipients"
+import { getElectionStaffRecipients } from "@/lib/electionAccess"
 
 export async function autoCompleteElections(): Promise<string[]> {
   const candidates = await db.election.findMany({
@@ -48,7 +48,7 @@ export async function autoCompleteElections(): Promise<string[]> {
       if (!alreadyNotified) {
         const [voters, recipients] = await Promise.all([
           db.voter.findMany({ where: { electionId: id }, select: { hasVoted: true } }),
-          getStaffRecipients(),
+          getElectionStaffRecipients(id, "action"),
         ])
         const totalVoters = voters.length
         const votedCount = voters.filter((v) => v.hasVoted).length
@@ -80,7 +80,7 @@ export async function autoCompleteElections(): Promise<string[]> {
 
       // Note: the staff "Election closed" notice for auto-completed elections is
       // handled by the reminders sweep (completionEmailSentAt == null), which runs
-      // with getViewerPlusRecipients. No inline send here to avoid a race.
+      // with the election's "info" recipients. No inline send here to avoid a race.
 
       if (candidate.autoSendResults && !candidate.resultsEmailSentAt) {
         sendElectionResultsEmail(id)
