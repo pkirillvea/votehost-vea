@@ -5,7 +5,7 @@ import { db } from "@/lib/db"
 import { absolutizeUrl } from "@/lib/absolutize-url"
 import { generateVoterToken, appendVoterToken } from "@/lib/voterToken"
 import { formatDateInTz, getDisplayTimeZone } from "@/lib/timezone"
-import { escapeHtml, plainTextToHtml } from "@/lib/plainTextToHtml"
+import { escapeHtml } from "@/lib/plainTextToHtml"
 import { getResolvedBranding } from "@/lib/systemBranding"
 import type { ResolvedBranding } from "@/lib/brandingResolver"
 import type { CannotActivateReason } from "@/lib/canActivate"
@@ -124,9 +124,12 @@ export type Payload = {
   voterEmail: string
   electionTitle: string
   magicLink: string
+  /** @deprecated Unused: now the election's template overrides. Remove with the old columns. */
   emailSubject?: string | null
+  /** @deprecated Unused: now the election's template overrides. Remove with the old columns. */
   emailMessage?: string | null
   emailLogoUrl?: string | null
+  /** @deprecated Unused: now the election's template overrides. Remove with the old columns. */
   emailFooter?: string | null
   /** Election brand-logo override; resolved against the system logo at send time. */
   brandLogoUrl?: string | null
@@ -1773,7 +1776,7 @@ export async function sendElectionExtendedStaffNotice(
 // ─── Voter self-service link recovery ────────────────────────────────────────
 
 type RecoveryVoter = { name: string; email: string }
-type RecoveryElection = { title: string; endsAt: Date | null; emailLogoUrl?: string | null; emailFooter?: string | null; brandLogoUrl?: string | null }
+type RecoveryElection = { id: string; title: string; endsAt: Date | null; emailLogoUrl?: string | null; brandLogoUrl?: string | null }
 
 function buildBallotRecoveryHtml(
   voter: RecoveryVoter,
@@ -1781,6 +1784,7 @@ function buildBallotRecoveryHtml(
   magicLink: string,
   tz: string,
   branding: ResolvedBranding,
+  w: Wording,
 ): string {
   const name = escapeHtml(voter.name)
   const title = escapeHtml(election.title)
@@ -1800,10 +1804,10 @@ function buildBallotRecoveryHtml(
     ${logoRow(election.emailLogoUrl)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">Your fresh ballot link</h1>
-      <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">Hi ${name},</p>
+      ${w.introHtml ?? `<p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">Hi ${name},</p>
       <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
         You requested a fresh ballot link for <strong style="color:${C.ink};">${title}</strong>. Here it is.
-      </p>
+      </p>`}
     </td></tr>
     ${deadlineCallout}
     <tr><td style="padding:0 32px 14px;">
@@ -1819,7 +1823,7 @@ function buildBallotRecoveryHtml(
         If you didn't request this, contact your election organizer immediately.
       </p>
     </td></tr>
-    ${footerRow(election.emailFooter ? plainTextToHtml(election.emailFooter) : null)}
+    ${footerRow(w.closingHtml)}
   `)
 }
 
@@ -1837,8 +1841,14 @@ export async function sendBallotRecoveryLink({
     getDisplayTimeZone(),
     getResolvedBranding(election.brandLogoUrl),
   ])
-  const subject = `Your ballot link for ${election.title}`
-  const html = buildBallotRecoveryHtml(voter, election, magicLink, tz, branding)
+  const w = await voterWording(election.id, "ballot_recovery", {
+    voter_name: voter.name,
+    election_title: election.title,
+    closing_time: closingTimeValue(election.endsAt, tz),
+    org_name: branding.orgName,
+  })
+  const subject = w.subject ?? `Your ballot link for ${election.title}`
+  const html = buildBallotRecoveryHtml(voter, election, magicLink, tz, branding, w)
   const result = await sendRawEmail(config, voter.email, subject, html)
   if (result.error) {
     console.error(`[sendBallotRecoveryLink] send failed for ${voter.email}:`, result.error)

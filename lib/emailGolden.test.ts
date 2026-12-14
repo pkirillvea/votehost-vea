@@ -235,9 +235,9 @@ const CASES: Case[] = [
   },
   {
     name: "ballot-recovery",
-    run: (m) => (m.sendBallotRecoveryLink as (a: unknown) => Promise<void>)({
+    run: (m) => m.sendBallotRecoveryLink({
       voter: { name: TRICKY_NAME, email: "voter@example.org" },
-      election: { id: "e1", title: TRICKY_TITLE, endsAt: new Date(ENDS), emailLogoUrl: "/api/files/header.png", emailFooter: null, brandLogoUrl: null },
+      election: { id: "e1", title: TRICKY_TITLE, endsAt: new Date(ENDS), emailLogoUrl: "/api/files/header.png", brandLogoUrl: null },
       magicLink: "https://vote.example.org/vote/fixed-token",
     }),
   },
@@ -265,9 +265,9 @@ const CASES: Case[] = [
   {
     name: "legacy-ballot-recovery",
     legacy: LEGACY,
-    run: (m) => (m.sendBallotRecoveryLink as (a: unknown) => Promise<void>)({
+    run: (m) => m.sendBallotRecoveryLink({
       voter: { name: TRICKY_NAME, email: "voter@example.org" },
-      election: { id: "e1", title: TRICKY_TITLE, endsAt: new Date(ENDS), emailLogoUrl: "/api/files/header.png", emailFooter: LEGACY.emailFooter, brandLogoUrl: null },
+      election: { id: "e1", title: TRICKY_TITLE, endsAt: new Date(ENDS), emailLogoUrl: "/api/files/header.png", brandLogoUrl: null },
       magicLink: "https://vote.example.org/vote/fixed-token",
     }),
   },
@@ -336,10 +336,22 @@ const CASES: Case[] = [
     run: (m) => m.sendElectionExtendedNoticeToUnvoted("e1", new Date("2027-03-21T21:30:00.000Z")),
   },
   {
+    name: "custom-ballot-recovery",
+    system: {
+      "email_template.ballot_recovery.intro": "Here's your new link, {{voter_name}}. Voting closes {{closing_time}}.",
+      "email_template.ballot_recovery.closing": "{{org_name}}",
+    },
+    run: (m) => m.sendBallotRecoveryLink({
+      voter: { name: TRICKY_NAME, email: "voter@example.org" },
+      election: { id: "e1", title: TRICKY_TITLE, endsAt: null, emailLogoUrl: null, brandLogoUrl: null },
+      magicLink: "https://vote.example.org/vote/fixed-token",
+    }),
+  },
+  {
     name: "ballot-recovery-no-close",
-    run: (m) => (m.sendBallotRecoveryLink as (a: unknown) => Promise<void>)({
+    run: (m) => m.sendBallotRecoveryLink({
       voter: { name: "Alex", email: "a@example.org" },
-      election: { id: "e1", title: PLAIN_TITLE, endsAt: null, emailLogoUrl: null, emailFooter: null, brandLogoUrl: null },
+      election: { id: "e1", title: PLAIN_TITLE, endsAt: null, emailLogoUrl: null, brandLogoUrl: null },
       magicLink: "https://vote.example.org/vote/fixed-token",
     }),
   },
