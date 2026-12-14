@@ -327,6 +327,15 @@ const CASES: Case[] = [
     run: (m) => m.sendActivationCancelledVoterNotices([{ name: TRICKY_NAME, email: "voter@example.org" }], TRICKY_TITLE, null, "e1"),
   },
   {
+    name: "custom-deadline-extended",
+    setup: () => {
+      state.election = { id: "e1", title: TRICKY_TITLE, emailLogoUrl: null, brandLogoUrl: null }
+      state.voters = [{ id: "v1", name: TRICKY_NAME, email: "voter@example.org" }]
+    },
+    overrides: [{ key: "deadline_extended", subject: "More time: {{election_title}} now closes {{closing_time}}", intro: "{{voter_name}}, you now have until {{closing_time}}." }],
+    run: (m) => m.sendElectionExtendedNoticeToUnvoted("e1", new Date("2027-03-21T21:30:00.000Z")),
+  },
+  {
     name: "ballot-recovery-no-close",
     run: (m) => (m.sendBallotRecoveryLink as (a: unknown) => Promise<void>)({
       voter: { name: "Alex", email: "a@example.org" },

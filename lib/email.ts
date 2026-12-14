@@ -1621,11 +1621,12 @@ type ExtendedVoterInfo = { id: string; name: string; email: string }
 
 function buildElectionExtendedVoterHtml(
   voter: ExtendedVoterInfo,
-  election: { title: string; emailLogoUrl?: string | null; emailFooter?: string | null },
+  election: { title: string; emailLogoUrl?: string | null },
   newEndsAt: string,
   magicLink: string,
   tz: string,
   branding: ResolvedBranding,
+  w: Wording,
 ): string {
   const name = escapeHtml(voter.name)
   const title = escapeHtml(election.title)
@@ -1643,10 +1644,10 @@ function buildElectionExtendedVoterHtml(
     ${logoRow(election.emailLogoUrl)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">Voting deadline extended</h1>
-      <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">Hi ${name},</p>
+      ${w.introHtml ?? `<p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">Hi ${name},</p>
       <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
         Good news — the deadline for <strong style="color:${C.ink};">${title}</strong> has been extended. You still have time to cast your ballot.
-      </p>
+      </p>`}
     </td></tr>
     ${closingCallout}
     <tr><td style="padding:0 32px 14px;">
@@ -1656,7 +1657,7 @@ function buildElectionExtendedVoterHtml(
       <p style="margin:0 0 4px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12.5px;color:${C.muted};">Or paste this link into your browser:</p>
       <div style="font-family:'Courier New',Courier,monospace;font-size:12px;color:${C.accentStrong};word-break:break-all;">${link}</div>
     </td></tr>
-    ${footerRow(election.emailFooter ? plainTextToHtml(election.emailFooter) : null)}
+    ${footerRow(w.closingHtml)}
   `)
 }
 
@@ -1710,7 +1711,7 @@ export async function sendElectionExtendedNoticeToUnvoted(
   const [election, tz] = await Promise.all([
     db.election.findUnique({
       where: { id: electionId },
-      select: { title: true, emailLogoUrl: true, emailFooter: true, brandLogoUrl: true },
+      select: { title: true, emailLogoUrl: true, brandLogoUrl: true },
     }),
     getDisplayTimeZone(),
   ])
@@ -1725,7 +1726,8 @@ export async function sendElectionExtendedNoticeToUnvoted(
   const config = await getAllEmailConfig()
   const branding = await getResolvedBranding(election.brandLogoUrl)
   const baseUrl = process.env.NEXTAUTH_URL ?? "http://localhost:3000"
-  const subject = `Voting deadline extended — ${election.title}`
+  const t = await resolveEmailTemplate(electionId, "deadline_extended")
+  const closingTime = closingTimeValue(newEndsAt, tz)
   let sent = 0
   let failed = 0
 
@@ -1734,7 +1736,11 @@ export async function sendElectionExtendedNoticeToUnvoted(
       const { token, tokenHash } = generateVoterToken()
       await appendVoterToken(voter.id, tokenHash)
       const magicLink = `${baseUrl}/vote/${token}`
-      const html = buildElectionExtendedVoterHtml(voter, election, newEndsAt.toISOString(), magicLink, tz, branding)
+      const w = wording("deadline_extended", t, {
+        voter_name: voter.name, election_title: election.title, closing_time: closingTime, org_name: branding.orgName,
+      })
+      const subject = w.subject ?? `Voting deadline extended — ${election.title}`
+      const html = buildElectionExtendedVoterHtml(voter, election, newEndsAt.toISOString(), magicLink, tz, branding, w)
       const result = await sendRawEmail(config, voter.email, subject, html)
       if (result.error) {
         console.error(`[sendElectionExtendedNoticeToUnvoted] send failed for ${voter.email}:`, result.error)
