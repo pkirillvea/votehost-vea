@@ -35,6 +35,9 @@ export type SessionPayload = {
   email: string
   role: AdminRole
   tokenVersion: number
+  // ORGANIZER/VIEWER with access to every election. Not in the JWT: getSession()
+  // fills it (and role) from the DB on every request, so changes apply immediately.
+  global: boolean
 }
 
 const ROLE_ORDER: Record<AdminRole, number> = {
@@ -85,11 +88,11 @@ export const getSession = cache(async (): Promise<SessionPayload | null> => {
   // only getSession() (not requireRole) is called by a route or layout.
   const user = await db.adminUser.findUnique({
     where: { id: payload.sub },
-    select: { tokenVersion: true },
+    select: { tokenVersion: true, role: true, global: true },
   })
   if (!user || user.tokenVersion !== (payload.tokenVersion ?? 0)) return null
 
-  return payload
+  return { ...payload, role: user.role, global: user.global }
 })
 
 export async function requireRole(min: AdminRole): Promise<SessionPayload | null> {
