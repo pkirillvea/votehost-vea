@@ -201,7 +201,7 @@ const CASES: Case[] = [
     name: "ballot-reset",
     run: (m) => m.sendBallotResetNotices(
       [{ name: TRICKY_NAME, email: "voter@example.org", magicLink: "https://vote.example.org/vote/fixed-token" }],
-      { id: "e1", title: TRICKY_TITLE, emailLogoUrl: "/api/files/header.png", emailFooter: null, brandLogoUrl: null } as never,
+      { id: "e1", title: TRICKY_TITLE, emailLogoUrl: "/api/files/header.png", brandLogoUrl: null },
     ),
   },
   {
@@ -250,7 +250,7 @@ const CASES: Case[] = [
     legacy: LEGACY,
     run: (m) => m.sendBallotResetNotices(
       [{ name: TRICKY_NAME, email: "voter@example.org", magicLink: "https://vote.example.org/vote/fixed-token" }],
-      { id: "e1", title: TRICKY_TITLE, emailLogoUrl: "/api/files/header.png", emailFooter: LEGACY.emailFooter, brandLogoUrl: null } as never,
+      { id: "e1", title: TRICKY_TITLE, emailLogoUrl: "/api/files/header.png", brandLogoUrl: null },
     ),
   },
   {
@@ -312,6 +312,14 @@ const CASES: Case[] = [
     setup: () => { state.election = { brandLogoUrl: null } },
     system: { "email_template.ballot_replaced.intro": "{{voter_name}}, your ballot was replaced. {{closing_time}}" },
     run: (m) => m.sendBallotReplacedNotice({ voterName: TRICKY_NAME, voterEmail: "voter@example.org", electionTitle: TRICKY_TITLE, receiptCode: "NEW1-CODE-XYZ9", electionId: "e1" }),
+  },
+  {
+    name: "custom-ballot-reset",
+    overrides: [{ key: "ballot_reset", subject: "Action needed: {{election_title}}", intro: "{{voter_name}}, we had to reopen {{election_title}}.", closing: "Sorry for the trouble.\n{{org_name}}" }],
+    run: (m) => m.sendBallotResetNotices(
+      [{ name: TRICKY_NAME, email: "voter@example.org", magicLink: "https://vote.example.org/vote/fixed-token" }],
+      { id: "e1", title: TRICKY_TITLE, emailLogoUrl: null, brandLogoUrl: null },
+    ),
   },
   {
     name: "ballot-recovery-no-close",

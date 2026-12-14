@@ -928,9 +928,9 @@ export async function sendPasswordResetActivityToAdmins(payload: {
 }
 
 type BallotResetVoter = { name: string; email: string; magicLink: string }
-type BallotResetElection = { title: string; emailLogoUrl: string | null; emailFooter: string | null; brandLogoUrl?: string | null }
+type BallotResetElection = { id: string; title: string; emailLogoUrl: string | null; brandLogoUrl?: string | null }
 
-function buildBallotResetHtml(voter: BallotResetVoter, election: BallotResetElection, branding: ResolvedBranding): string {
+function buildBallotResetHtml(voter: BallotResetVoter, election: BallotResetElection, branding: ResolvedBranding, w: Wording): string {
   const name = escapeHtml(voter.name)
   const title = escapeHtml(election.title)
   const link = escapeHtml(voter.magicLink)
@@ -939,16 +939,16 @@ function buildBallotResetHtml(voter: BallotResetVoter, election: BallotResetElec
     ${logoRow(election.emailLogoUrl)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">Please recast your vote</h1>
-      <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">Hi ${name},</p>
+      ${w.introHtml ?? `<p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">Hi ${name},</p>
       <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
         The ballot for <strong style="color:${C.ink};">${title}</strong> was updated after you voted.
         Your previous vote was not counted. Please use the button below to open your ballot and vote again.
-      </p>
+      </p>`}
     </td></tr>
     <tr><td style="padding:0 32px 20px;">
       <a href="${link}" style="display:inline-block;background:${C.accent};color:#ffffff;text-decoration:none;padding:14px 28px;border-radius:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;font-weight:500;">Cast your vote →</a>
     </td></tr>
-    ${footerRow(election.emailFooter ? plainTextToHtml(election.emailFooter) : null)}
+    ${footerRow(w.closingHtml)}
   `)
 }
 
@@ -987,9 +987,13 @@ export async function sendBallotResetNotices(voters: BallotResetVoter[], electio
   const branding = await getResolvedBranding(election.brandLogoUrl)
   if (voters.length === 0) return
   const config = await getAllEmailConfig()
-  const subject = `Important — please recast your vote for ${election.title}`
+  const t = await resolveEmailTemplate(election.id, "ballot_reset")
   const results = await Promise.allSettled(
-    voters.map((v) => sendRawEmail(config, v.email, subject, buildBallotResetHtml(v, election, branding)))
+    voters.map(async (v) => {
+      const w = wording("ballot_reset", t, { voter_name: v.name, election_title: election.title, org_name: branding.orgName })
+      const subject = w.subject ?? `Important — please recast your vote for ${election.title}`
+      return sendRawEmail(config, v.email, subject, buildBallotResetHtml(v, election, branding, w))
+    })
   )
   let sent = 0
   let failed = 0
