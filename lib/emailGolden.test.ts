@@ -109,7 +109,20 @@ const TRICKY_TITLE = `Board & "Officers" <2027>`
 const TRICKY_NAME = "Seán O'Brien"
 const ENDS = "2027-03-14T21:30:00.000Z"
 
-type Case = { name: string; settings?: Record<string, string>; setup?: () => void; run: (m: typeof import("./email")) => Promise<unknown> }
+type Legacy = { emailSubject?: string | null; emailMessage?: string | null; emailFooter?: string | null }
+type Case = {
+  name: string
+  settings?: Record<string, string>
+  /**
+   * An election using the old Settings-form fields. They're passed in the payload
+   * (read by the code before editable templates) and also seeded as the overrides
+   * the upgrade makes from them (read by the code after), so one recording shows
+   * how a migrated election's email changed.
+   */
+  legacy?: Legacy
+  setup?: () => void
+  run: (m: typeof import("./email")) => Promise<unknown>
+}
 
 const results = {
   totalVoters: 120,
@@ -148,6 +161,12 @@ const invitePayload = {
   endsAt: ENDS,
   voterId: "v1",
   electionId: "e1",
+}
+
+const LEGACY: Legacy = {
+  emailSubject: "AGM & elections 2027",
+  emailMessage: "Please vote before the meeting.\nThe agenda is on our website.\n\nThank you!",
+  emailFooter: "Questions? Write to secretary@example.org\nRiverside Tenants' Association",
 }
 
 const CASES: Case[] = [
@@ -210,6 +229,36 @@ const CASES: Case[] = [
       magicLink: "https://vote.example.org/vote/fixed-token",
     }),
   },
+  { name: "legacy-invite", legacy: LEGACY, run: (m) => m.sendBallotInvitation({ ...invitePayload, ...LEGACY }, "invite") },
+  { name: "legacy-reminder-early", legacy: LEGACY, run: (m) => m.sendBallotInvitation({ ...invitePayload, ...LEGACY, daysLeft: 3, votedCount: 41, totalVoters: 120 }, "reminder-early") },
+  { name: "legacy-reminder-final", legacy: LEGACY, run: (m) => m.sendBallotInvitation({ ...invitePayload, ...LEGACY }, "reminder-final") },
+  { name: "legacy-results", legacy: LEGACY, run: (m) => m.sendBallotInvitation({ ...invitePayload, ...LEGACY, results }, "results") },
+  {
+    name: "legacy-ballot-reset",
+    legacy: LEGACY,
+    run: (m) => m.sendBallotResetNotices(
+      [{ name: TRICKY_NAME, email: "voter@example.org", magicLink: "https://vote.example.org/vote/fixed-token" }],
+      { id: "e1", title: TRICKY_TITLE, emailLogoUrl: "/api/files/header.png", emailFooter: LEGACY.emailFooter, brandLogoUrl: null } as never,
+    ),
+  },
+  {
+    name: "legacy-deadline-extended",
+    legacy: LEGACY,
+    setup: () => {
+      state.election = { id: "e1", title: TRICKY_TITLE, emailLogoUrl: "/api/files/header.png", emailFooter: LEGACY.emailFooter, brandLogoUrl: null }
+      state.voters = [{ id: "v1", name: TRICKY_NAME, email: "voter@example.org" }]
+    },
+    run: (m) => m.sendElectionExtendedNoticeToUnvoted("e1", new Date("2027-03-21T21:30:00.000Z")),
+  },
+  {
+    name: "legacy-ballot-recovery",
+    legacy: LEGACY,
+    run: (m) => (m.sendBallotRecoveryLink as (a: unknown) => Promise<void>)({
+      voter: { name: TRICKY_NAME, email: "voter@example.org" },
+      election: { id: "e1", title: TRICKY_TITLE, endsAt: new Date(ENDS), emailLogoUrl: "/api/files/header.png", emailFooter: LEGACY.emailFooter, brandLogoUrl: null },
+      magicLink: "https://vote.example.org/vote/fixed-token",
+    }),
+  },
   {
     name: "ballot-recovery-no-close",
     run: (m) => (m.sendBallotRecoveryLink as (a: unknown) => Promise<void>)({
@@ -224,6 +273,7 @@ async function main() {
   const m = await import("./email")
   const { invalidateSystemBrandingCache } = await import("./systemBranding")
   const { invalidateTimezoneCache } = await import("./timezone")
+  const { legacyOverrideRows } = await import("./emailTemplateStore")
   fs.mkdirSync(GOLDEN_DIR, { recursive: true })
 
   const failures: string[] = []
@@ -231,7 +281,7 @@ async function main() {
     state.settings = { ...(c.settings ?? BASE_SETTINGS) }
     state.election = null
     state.voters = []
-    state.electionEmailTemplates = []
+    state.electionEmailTemplates = c.legacy ? legacyOverrideRows([{ id: "e1", ...c.legacy }]) : []
     invalidateSystemBrandingCache()
     invalidateTimezoneCache()
     c.setup?.()
