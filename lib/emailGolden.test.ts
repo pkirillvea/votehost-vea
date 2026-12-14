@@ -221,7 +221,7 @@ const CASES: Case[] = [
   },
   {
     name: "voting-postponed",
-    run: (m) => (m.sendActivationCancelledVoterNotices as (...a: unknown[]) => Promise<void>)(
+    run: (m) => m.sendActivationCancelledVoterNotices(
       [{ name: TRICKY_NAME, email: "voter@example.org" }], TRICKY_TITLE, "/api/files/election-logo.png", "e1",
     ),
   },
@@ -320,6 +320,11 @@ const CASES: Case[] = [
       [{ name: TRICKY_NAME, email: "voter@example.org", magicLink: "https://vote.example.org/vote/fixed-token" }],
       { id: "e1", title: TRICKY_TITLE, emailLogoUrl: null, brandLogoUrl: null },
     ),
+  },
+  {
+    name: "custom-voting-postponed",
+    overrides: [{ key: "voting_postponed", intro: "{{voter_name}}: {{election_title}} is on hold.", closing: "" }],
+    run: (m) => m.sendActivationCancelledVoterNotices([{ name: TRICKY_NAME, email: "voter@example.org" }], TRICKY_TITLE, null, "e1"),
   },
   {
     name: "ballot-recovery-no-close",

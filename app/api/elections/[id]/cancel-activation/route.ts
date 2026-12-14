@@ -86,7 +86,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     )
   }
 
-  sendActivationCancelledVoterNotices(invitedVoters, election.title, election.brandLogoUrl).catch((err) =>
+  sendActivationCancelledVoterNotices(invitedVoters, election.title, election.brandLogoUrl, election.id).catch((err) =>
     console.error("[cancel-activation] voter notifications threw:", err)
   )
   sendActivationCancelledAdminNotice(election.title, session.email, invitedVoters.length).catch((err) =>

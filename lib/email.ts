@@ -1503,25 +1503,27 @@ export async function sendAutoActivateFailedStaffNotice(
 
 type ActivationCancelledVoter = { name: string; email: string }
 
-function buildActivationCancelledVoterHtml(voter: ActivationCancelledVoter, electionTitle: string, branding: ResolvedBranding): string {
+function buildActivationCancelledVoterHtml(voter: ActivationCancelledVoter, electionTitle: string, branding: ResolvedBranding, w: Wording): string {
   const name = escapeHtml(voter.name)
   const title = escapeHtml(electionTitle)
+  // Closing: the whole footer row (built-in: "No action is needed…"); none if emptied.
+  const closingRow = w.closingHtml === "" ? "" : `<tr><td style="padding:0 32px 28px;">
+      <table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
+        <td style="border-top:1px solid ${C.line};padding-top:18px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;color:${C.muted};line-height:1.6;">
+          ${w.closingHtml ?? "No action is needed on your part. We apologize for the inconvenience."}
+        </td>
+      </tr></table>
+    </td></tr>`
   return emailWrapper(`
     ${brandRow(branding)}
     <tr><td style="padding:24px 32px 14px;">
       <h1 style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:600;color:${C.ink};letter-spacing:-0.02em;">Voting postponed</h1>
-      <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">Hi ${name},</p>
+      ${w.introHtml ?? `<p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">Hi ${name},</p>
       <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
         Voting on <strong style="color:${C.ink};">${title}</strong> has been postponed. You will receive a new invitation when voting reopens — please disregard your prior invitation until then.
-      </p>
+      </p>`}
     </td></tr>
-    <tr><td style="padding:0 32px 28px;">
-      <table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
-        <td style="border-top:1px solid ${C.line};padding-top:18px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;color:${C.muted};line-height:1.6;">
-          No action is needed on your part. We apologize for the inconvenience.
-        </td>
-      </tr></table>
-    </td></tr>
+    ${closingRow}
   `)
 }
 
@@ -1557,14 +1559,19 @@ function buildActivationCancelledAdminHtml(electionTitle: string, organizerEmail
 export async function sendActivationCancelledVoterNotices(
   voters: ActivationCancelledVoter[],
   electionTitle: string,
-  brandLogoUrl?: string | null,
+  brandLogoUrl: string | null | undefined,
+  electionId: string,
 ): Promise<void> {
   const branding = await getResolvedBranding(brandLogoUrl)
   if (voters.length === 0) return
   const config = await getAllEmailConfig()
-  const subject = `Voting postponed — ${electionTitle}`
+  const t = await resolveEmailTemplate(electionId, "voting_postponed")
   const results = await Promise.allSettled(
-    voters.map((v) => sendRawEmail(config, v.email, subject, buildActivationCancelledVoterHtml(v, electionTitle, branding)))
+    voters.map(async (v) => {
+      const w = wording("voting_postponed", t, { voter_name: v.name, election_title: electionTitle, org_name: branding.orgName })
+      const subject = w.subject ?? `Voting postponed — ${electionTitle}`
+      return sendRawEmail(config, v.email, subject, buildActivationCancelledVoterHtml(v, electionTitle, branding, w))
+    })
   )
   let sent = 0
   let failed = 0
