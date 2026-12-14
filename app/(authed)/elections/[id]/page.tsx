@@ -1,7 +1,6 @@
 export const dynamic = "force-dynamic"
 
 import { notFound } from "next/navigation"
-import { getSystemBranding } from "@/lib/systemBranding"
 import { db } from "@/lib/db"
 import { requireElectionPageAccess } from "@/lib/electionAccess"
 import { canDeleteElection } from "@/lib/electionAccessRules"
@@ -94,7 +93,6 @@ export default async function EditElectionPage({ params }: { params: Promise<{ i
       <h1 className="text-[26px] font-semibold mb-5">Settings</h1>
       <ElectionForm
         key={election.status}
-        systemBranding={await getSystemBranding()}
         electionId={election.id}
         closedAt={election.closedAt?.toISOString() ?? null}
         closedByEmail={closedByEmail}

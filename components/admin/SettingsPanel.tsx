@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import BackupRestorePanel from "@/components/admin/BackupRestorePanel"
 import ActivityLogTable from "@/components/admin/ActivityLogTable"
+import EmailTemplates from "@/components/admin/EmailTemplates"
 import ImageUploadField from "@/components/admin/ImageUploadField"
 
 // ─── Security tab ────────────────────────────────────────────────────────────
@@ -1014,6 +1015,7 @@ const TABS = [
   { key: "general",  label: "General" },
   { key: "branding", label: "Branding" },
   { key: "email",    label: "Email" },
+  { key: "email-templates", label: "Email templates" },
   { key: "security", label: "Security" },
   { key: "activity", label: "Activity" },
 ] as const
@@ -1026,7 +1028,7 @@ export default function SettingsPage({ hasActiveElections }: { hasActiveElection
   const [tab, setTab] = useState<Tab>("general")
 
   return (
-    <div className="p-4 sm:p-8 max-w-3xl">
+    <div className={`p-4 sm:p-8 ${tab === "email-templates" ? "max-w-[1180px]" : "max-w-3xl"}`}>
       <h1 className="text-2xl font-bold mb-1">System Settings</h1>
       <p className="text-zinc-500 text-sm mb-5">
         Configure email delivery, security, storage, and backups for this {BRAND_NAME} install.
@@ -1060,6 +1062,7 @@ export default function SettingsPage({ hasActiveElections }: { hasActiveElection
       {tab === "general"  && <GeneralSettings hasActiveElections={hasActiveElections} />}
       {tab === "branding" && <BrandingSettings />}
       {tab === "email"    && <EmailSettingsTab />}
+      {tab === "email-templates" && <EmailTemplates apiBase="/api/settings/email-templates" level="system" />}
       {tab === "activity" && (
         <div>
           <p className="text-[14px] mb-5" style={{ color: "var(--vh-muted)" }}>

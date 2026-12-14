@@ -7,6 +7,7 @@ const TABS = [
   { label: "Settings",  path: "" },
   { label: "Ballot",    path: "/ballot" },
   { label: "Voters",    path: "/voters" },
+  { label: "Emails",    path: "/emails" },
   { label: "People",    path: "/people" },
   { label: "Results",   path: "/results" },
   { label: "Activity",  path: "/activity" },

@@ -3,24 +3,17 @@
 import { useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import ElectionTestEmailButton from "@/components/admin/ElectionTestEmailButton"
-import { useUnsavedChangesGuard } from "@/components/admin/UnsavedChangesGuard"
+import { GuardLink, useUnsavedChangesGuard } from "@/components/admin/UnsavedChangesGuard"
 import ImageUploadField from "@/components/admin/ImageUploadField"
 import ActivationConfirmDialog from "@/components/admin/ActivationConfirmDialog"
 import { CANNOT_ACTIVATE_MESSAGES } from "@/lib/canActivate"
-import EmailPreviewDialog from "@/components/admin/EmailPreviewDialog"
 import { useDisplayTimeZone } from "@/components/TimezoneProvider"
-import { escapeHtml, plainTextToHtml } from "@/lib/plainTextToHtml"
-import { resolveBranding, type SystemBranding } from "@/lib/brandingResolver"
-import { BRAND_NAME } from "@/lib/branding"
 import ElectionPeopleSection, { type InitialPeopleValue, type PeopleAccount } from "@/components/admin/ElectionPeopleSection"
 
 interface Props {
   electionId?: string
   /** Create mode (admins): organizer/viewer accounts for the People section. */
   peopleAccounts?: PeopleAccount[]
-  /** System Settings → Branding values, for the email preview's brand logo fallback. */
-  systemBranding?: SystemBranding
   closedAt?: string | null
   closedByEmail?: string | null
   questionCount?: number
@@ -76,41 +69,6 @@ function isEndOfDayLocal(iso: string): boolean {
   return d.getHours() === 23 && d.getMinutes() === 59 && d.getSeconds() === 59
 }
 
-function buildPreviewHtml(opts: {
-  electionTitle: string
-  emailLogoUrl: string
-  emailMessage: string
-  emailFooter: string
-  brandLogoUrl: string
-  systemBranding?: SystemBranding
-}) {
-  const { electionTitle, emailLogoUrl, emailMessage, emailFooter, brandLogoUrl, systemBranding } = opts
-  // Same resolution as lib/email.ts brandRow(): election brand logo → system brand logo → none.
-  const branding = resolveBranding(systemBranding, brandLogoUrl)
-  return `<!DOCTYPE html><html><body style="margin:0;padding:0;background:oklch(0.985 0.003 250);">
-    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:24px auto;padding:0 16px;">
-      <div style="background:#fff;border-radius:16px;padding:32px;border:1px solid oklch(0.92 0.006 250);">
-        ${branding.logoUrl ? `<img src="${escapeHtml(branding.logoUrl)}" alt="${escapeHtml(branding.orgName)}" style="display:block;height:56px;width:auto;max-width:100%;margin-bottom:24px;" />` : ""}
-        ${emailLogoUrl ? `<img src="${emailLogoUrl}" alt="" style="max-width:100%;margin-bottom:24px;display:block;border-radius:8px;" />` : ""}
-        <h1 style="font-size:22px;font-weight:600;margin:0 0 4px;letter-spacing:-0.02em;color:oklch(0.18 0.012 255);">You're invited to vote</h1>
-        <p style="color:oklch(0.32 0.012 255);margin:0 0 20px;font-size:16px;font-weight:500;">${escapeHtml(electionTitle || "[Election Title]")}</p>
-        ${emailMessage ? `<div style="margin-bottom:20px;font-size:14px;color:oklch(0.32 0.012 255);">${plainTextToHtml(emailMessage)}</div>` : ""}
-        <a href="#" style="display:inline-block;background:#3F66D9;color:#fff;padding:12px 22px;border-radius:10px;text-decoration:none;font-weight:600;font-size:15px;">
-          Vote now →
-        </a>
-        <p style="color:oklch(0.52 0.008 255);font-size:12px;margin-top:28px;padding-top:20px;border-top:1px solid oklch(0.92 0.006 250);">
-          This link is unique to you. Do not share it. It can only be used once.
-        </p>
-        ${emailFooter ? `<div style="color:oklch(0.52 0.008 255);font-size:12px;margin-top:8px;">${plainTextToHtml(emailFooter)}</div>` : ""}
-        <div style="display:flex;align-items:center;gap:6px;margin-top:20px;color:oklch(0.52 0.008 255);font-size:11.5px;">
-          <img src="/email-mark.png" alt="" width="14" height="14" style="display:block;width:14px;height:14px;" />
-          Powered by ${BRAND_NAME}
-        </div>
-      </div>
-    </div>
-  </body></html>`
-}
-
 const STATUSES = ["DRAFT", "ACTIVE"] as const
 type Status = typeof STATUSES[number]
 const STATUS_LABEL: Record<Status, string> = {
@@ -162,7 +120,6 @@ function VhCard({ children, title }: { children: React.ReactNode; title?: string
 export default function ElectionForm({
   electionId,
   peopleAccounts,
-  systemBranding,
   closedAt,
   closedByEmail,
   questionCount = 0,
@@ -179,11 +136,8 @@ export default function ElectionForm({
   const [status, setStatus] = useState(initialValues?.status ?? "DRAFT")
   const [startsAt, setStartsAt] = useState(initialValues?.startsAt ? toLocalInput(initialValues.startsAt) : "")
   const [endsAt, setEndsAt] = useState(initialValues?.endsAt ? toLocalInput(initialValues.endsAt) : "")
-  const [emailSubject, setEmailSubject] = useState(initialValues?.emailSubject ?? "")
-  const [emailMessage, setEmailMessage] = useState(initialValues?.emailMessage ?? "")
   const [emailLogoUrl, setEmailLogoUrl] = useState(initialValues?.emailLogoUrl ?? "")
   const [emailLogoDeleteUrl, setEmailLogoDeleteUrl] = useState(initialValues?.emailLogoDeleteUrl ?? "")
-  const [emailFooter, setEmailFooter] = useState(initialValues?.emailFooter ?? "")
   const [brandLogoUrl, setBrandLogoUrl] = useState(initialValues?.brandLogoUrl ?? "")
   const [brandLogoDeleteUrl, setBrandLogoDeleteUrl] = useState(initialValues?.brandLogoDeleteUrl ?? "")
   const [firstReminderDays, setFirstReminderDays] = useState(
@@ -205,14 +159,11 @@ export default function ElectionForm({
   const [quorumValue, setQuorumValue] = useState(
     initialValues?.quorumValue != null ? String(initialValues.quorumValue) : ""
   )
-  const [showPreview, setShowPreview] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   const [confirmActivateOpen, setConfirmActivateOpen] = useState(false)
   const [confirmActivating, setConfirmActivating] = useState(false)
   const [pastStartConfirmOpen, setPastStartConfirmOpen] = useState(false)
-
-  const previewHtml = buildPreviewHtml({ electionTitle: title, emailLogoUrl, emailMessage, emailFooter, brandLogoUrl, systemBranding })
 
   function snapshot() {
     return JSON.stringify({
@@ -221,11 +172,8 @@ export default function ElectionForm({
       status,
       startsAt,
       endsAt,
-      emailSubject: emailSubject.trim(),
-      emailMessage: emailMessage.trim(),
       emailLogoUrl: emailLogoUrl.trim(),
       emailLogoDeleteUrl: emailLogoDeleteUrl.trim(),
-      emailFooter: emailFooter.trim(),
       brandLogoUrl: brandLogoUrl.trim(),
       brandLogoDeleteUrl: brandLogoDeleteUrl.trim(),
       firstReminderDays,
@@ -262,11 +210,8 @@ export default function ElectionForm({
             ? new Date(`${dateOnly(endsAt)}T23:59:59.999`).toISOString()
             : new Date(endsAt).toISOString())
         : null,
-      emailSubject: emailSubject || null,
-      emailMessage: emailMessage || null,
       emailLogoUrl: emailLogoUrl || null,
       emailLogoDeleteUrl: emailLogoDeleteUrl || null,
-      emailFooter: emailFooter || null,
       brandLogoUrl: brandLogoUrl || null,
       brandLogoDeleteUrl: brandLogoDeleteUrl || null,
       firstReminderDays: firstReminderDays !== "" ? parseInt(firstReminderDays, 10) : null,
@@ -299,11 +244,8 @@ export default function ElectionForm({
           description: "Description",
           startsAt: "Start date",
           endsAt: "End date",
-          emailSubject: "Email subject",
-          emailMessage: "Email message",
           emailLogoUrl: "Header image URL",
           emailLogoDeleteUrl: "Header image delete URL",
-          emailFooter: "Email footer",
           brandLogoUrl: "Brand logo URL",
           brandLogoDeleteUrl: "Brand logo delete URL",
           firstReminderDays: "First reminder",
@@ -890,26 +832,21 @@ export default function ElectionForm({
 
         {/* Email */}
         <VhCard>
-          <h3 className="text-[14px] font-semibold mb-3.5">
-            Email customization{" "}
+          <h3 className="text-[14px] font-semibold mb-1">
+            Email images{" "}
             <span className="font-normal text-[13px]" style={{ color: "var(--vh-muted)" }}>(optional)</span>
           </h3>
+          <p className="text-[12.5px] mb-3.5" style={{ color: "var(--vh-muted)" }}>
+            {electionId ? (
+              <>
+                The wording of voter emails is on the{" "}
+                <GuardLink href={`/elections/${electionId}/emails`} style={{ color: "var(--vh-accent)" }}>Emails tab →</GuardLink>
+              </>
+            ) : (
+              "After you create the election, you can change the wording of its voter emails on its Emails tab."
+            )}
+          </p>
           <div className="flex flex-col gap-3.5">
-            <div>
-              <VhLabel htmlFor="emailSubject">Subject line</VhLabel>
-              <input
-                id="emailSubject"
-                placeholder={`You're invited to vote: ${title || "election title"}`}
-                value={emailSubject}
-                onChange={(e) => setEmailSubject(e.target.value)}
-                autoComplete="off"
-                disabled={settingsLocked}
-                className={inputCls}
-                style={{ ...inputStyle, ...(settingsLocked ? { opacity: 0.5, cursor: "not-allowed" } : {}) }}
-                onFocus={onFocusIn}
-                onBlur={onFocusOut}
-              />
-            </div>
             <div>
               <VhLabel>Header image</VhLabel>
               <ImageUploadField
@@ -932,52 +869,6 @@ export default function ElectionForm({
                 disabled={saving || settingsLocked}
               />
               <p className="mt-1.5 text-[12px]" style={{ color: "var(--vh-muted)" }}>Shown on this election&apos;s ballot pages and email headers. Leave empty to use the system logo (System Settings → Branding).</p>
-            </div>
-            <div>
-              <VhLabel htmlFor="emailMessage">Intro message</VhLabel>
-              <textarea
-                id="emailMessage"
-                placeholder="Custom text shown above the Vote Now button"
-                rows={6}
-                value={emailMessage}
-                onChange={(e) => setEmailMessage(e.target.value)}
-                disabled={settingsLocked}
-                className={inputCls}
-                style={{ ...inputStyle, resize: "vertical", minHeight: 82, ...(settingsLocked ? { opacity: 0.5, cursor: "not-allowed" } : {}) }}
-                onFocus={onFocusIn}
-                onBlur={onFocusOut}
-              />
-              <p className="mt-1.5 text-[12px]" style={{ color: "var(--vh-muted)" }}>Plain text. Blank line starts a new paragraph.</p>
-            </div>
-            <div>
-              <VhLabel htmlFor="emailFooter">Footer text</VhLabel>
-              <textarea
-                id="emailFooter"
-                placeholder="e.g. Questions? Contact us at hello@example.com"
-                rows={3}
-                value={emailFooter}
-                onChange={(e) => setEmailFooter(e.target.value)}
-                disabled={settingsLocked}
-                className={inputCls}
-                style={{ ...inputStyle, resize: "vertical", minHeight: 62, ...(settingsLocked ? { opacity: 0.5, cursor: "not-allowed" } : {}) }}
-                onFocus={onFocusIn}
-                onBlur={onFocusOut}
-              />
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => setShowPreview(true)}
-                className="px-3.5 py-2 rounded-[10px] text-[13px] transition-colors"
-                style={{
-                  border: "1px solid var(--vh-line-strong)",
-                  background: "var(--vh-surface)",
-                  color: "var(--vh-ink-soft)",
-                }}
-              >
-                Preview email
-              </button>
-              {electionId && <ElectionTestEmailButton electionId={electionId} />}
             </div>
           </div>
         </VhCard>
@@ -1019,8 +910,6 @@ export default function ElectionForm({
           )}
         </div>
       </form>
-
-      <EmailPreviewDialog open={showPreview} onOpenChange={setShowPreview} html={previewHtml} />
 
       <ActivationConfirmDialog
         open={confirmActivateOpen}

@@ -111,6 +111,12 @@ function getDetail(log: LogEntry): string | null {
     return parts.join(", ")
   }
 
+  // Email wording: which template and which fields
+  if (action.includes("email_template_") && meta && typeof meta.templateLabel === "string") {
+    const fields = Array.isArray(meta.fields) ? (meta.fields as string[]) : []
+    return fields.length ? `${meta.templateLabel}: ${fields.join(", ")}` : meta.templateLabel
+  }
+
   // Ballot structural diff
   if (action === "election.ballot_update" && meta) {
     const added   = Array.isArray(meta.added)   ? (meta.added   as string[]) : []
