@@ -1,4 +1,5 @@
 import { db } from "@/lib/db"
+import type { Prisma } from "@/lib/generated/prisma/client"
 import { NON_CONTESTED_QUESTION_TYPES, type CannotActivateReason } from "@/lib/canActivate"
 
 export type ScheduledElectionWarning = {
@@ -14,10 +15,12 @@ export type ScheduledElection = {
   warnings: ScheduledElectionWarning[]
 }
 
-export async function getScheduledFutureElections(): Promise<ScheduledElection[]> {
+// `scope` limits the list to what the caller may see (electionScopeWhere).
+export async function getScheduledFutureElections(scope: Prisma.ElectionWhereInput): Promise<ScheduledElection[]> {
   const now = new Date()
   const candidates = await db.election.findMany({
     where: {
+      ...scope,
       archived: false,
       status: "DRAFT",
       autoActivate: true,

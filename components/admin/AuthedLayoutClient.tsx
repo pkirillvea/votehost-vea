@@ -49,7 +49,8 @@ export default function AuthedLayoutClient({ children }: { children: React.React
   }
 
   const navItems: NavItem[] = identity ? (NAV_BY_ROLE[identity.role] ?? NAV_BY_ROLE.ORGANIZER) : []
-  const canCreate = identity?.role === "ORGANIZER" || identity?.role === "ADMIN"
+  // Only admins create elections (lib/electionAccess.ts canCreateElections)
+  const canCreate = identity?.role === "ADMIN"
 
   return (
     <UnsavedChangesProvider>

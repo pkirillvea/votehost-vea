@@ -18,7 +18,19 @@ const STEPS = [
   },
 ]
 
-export function DashboardEmpty() {
+export function DashboardEmpty({ canCreate }: { canCreate: boolean }) {
+  if (!canCreate) {
+    return (
+      <div
+        className="bg-vh-surface rounded-[18px] p-8 text-center"
+        style={{ border: "1px solid var(--vh-line)" }}
+      >
+        <p className="text-[14px]" style={{ color: "var(--vh-muted)" }}>
+          You haven&rsquo;t been added to any elections yet. Ask an admin.
+        </p>
+      </div>
+    )
+  }
   return (
     <div
       className="bg-vh-surface rounded-[18px] p-8"

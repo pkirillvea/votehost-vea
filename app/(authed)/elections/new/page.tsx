@@ -5,7 +5,7 @@ import Link from "next/link"
 import { getSystemBranding } from "@/lib/systemBranding"
 
 export default async function NewElectionPage() {
-  const session = await requireRole("ORGANIZER")
+  const session = await requireRole("ADMIN")
   if (!session) redirect("/elections")
   const systemBranding = await getSystemBranding()
 

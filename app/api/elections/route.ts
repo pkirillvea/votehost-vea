@@ -3,12 +3,14 @@ import { getSession, requireRole } from "@/lib/auth"
 import { db } from "@/lib/db"
 import { ElectionSchema } from "@/lib/validations"
 import { recordActivity } from "@/lib/recordActivity"
+import { electionScopeWhere } from "@/lib/electionAccess"
 
 export async function GET() {
   const session = await getSession()
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
   const elections = await db.election.findMany({
+    where: electionScopeWhere(session),
     orderBy: { createdAt: "desc" },
     include: { _count: { select: { voters: true } } },
   })
@@ -32,7 +34,8 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const session = await requireRole("ORGANIZER")
+  // Only admins create elections (canCreateElections)
+  const session = await requireRole("ADMIN")
   if (!session) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
 
   const body = await req.json()

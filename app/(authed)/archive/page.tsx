@@ -9,6 +9,7 @@ import DeleteElectionButton from "@/components/admin/DeleteElectionButton"
 import { autoCompleteElections } from "@/lib/autoCompleteElections"
 import type { ElectionStatus } from "@/lib/generated/prisma/client"
 import { formatDateOnlyInTz, getDisplayTimeZone } from "@/lib/timezone"
+import { electionScopeWhere } from "@/lib/electionAccess"
 
 const STATUS_LABEL: Record<ElectionStatus, string> = {
   DRAFT: "Draft",
@@ -32,7 +33,7 @@ export default async function ArchivePage() {
 
   const [elections, tz] = await Promise.all([
     db.election.findMany({
-      where: { archived: true },
+      where: { archived: true, ...electionScopeWhere(session) },
       orderBy: { endsAt: "desc" },
       include: { _count: { select: { voters: true } } },
     }),

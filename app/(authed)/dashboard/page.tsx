@@ -11,6 +11,7 @@ import { DismissHeroButton } from "@/components/admin/DismissHeroButton"
 import { getHeroColor } from "@/lib/heroColors"
 import { getReminderStatuses } from "@/lib/reminderStatus"
 import ReminderSummaryLine, { type ReminderSummary } from "@/components/admin/ReminderSummaryLine"
+import { canCreateElections, electionScopeWhere } from "@/lib/electionAccess"
 
 const GRACE_MS = 48 * 60 * 60 * 1000
 
@@ -203,7 +204,7 @@ export default async function DashboardPage() {
   const now = Date.now()
 
   const elections = await db.election.findMany({
-    where: { archived: false },
+    where: { archived: false, ...electionScopeWhere(session) },
     orderBy: { createdAt: "desc" },
     include: { _count: { select: { voters: true } } },
   })
@@ -311,16 +312,18 @@ export default async function DashboardPage() {
               : `${elections.length} election${elections.length !== 1 ? "s" : ""} total`}
           </p>
         </div>
-        <Link
-          href="/elections/new"
-          className="inline-flex items-center justify-center px-5 py-3 rounded-[10px] text-[15px] font-medium text-white transition-colors bg-vh-accent hover:bg-vh-accent-strong"
-        >
-          + New election
-        </Link>
+        {canCreateElections(session) && (
+          <Link
+            href="/elections/new"
+            className="inline-flex items-center justify-center px-5 py-3 rounded-[10px] text-[15px] font-medium text-white transition-colors bg-vh-accent hover:bg-vh-accent-strong"
+          >
+            + New election
+          </Link>
+        )}
       </div>
 
       {!hasContent ? (
-        <DashboardEmpty />
+        <DashboardEmpty canCreate={canCreateElections(session)} />
       ) : (
         <>
           {heroElections.length > 0 && (

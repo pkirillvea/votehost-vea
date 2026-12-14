@@ -8,6 +8,7 @@ import type { ElectionStatus } from "@/lib/generated/prisma/client"
 import ArchiveElectionButton from "@/components/admin/ArchiveElectionButton"
 import { autoCompleteElections } from "@/lib/autoCompleteElections"
 import { formatDateOnlyInTz, getDisplayTimeZone } from "@/lib/timezone"
+import { canCreateElections, electionScopeWhere } from "@/lib/electionAccess"
 
 type FilterKey = "all" | "active" | "draft" | "completed"
 
@@ -63,7 +64,7 @@ export default async function ElectionsListPage({
   // Viewer-only surface: results for active/completed/closed elections
   if (session.role === "VIEWER") {
     const elections = await db.election.findMany({
-      where: { archived: false, status: { in: ["ACTIVE", "COMPLETED"] } },
+      where: { archived: false, status: { in: ["ACTIVE", "PENDING_REVIEW", "COMPLETED"] }, ...electionScopeWhere(session) },
       orderBy: { createdAt: "desc" },
       include: { _count: { select: { voters: true } } },
     })
@@ -130,14 +131,14 @@ export default async function ElectionsListPage({
   const filterStatus = FILTER_TABS.find((t) => t.key === filterKey)?.status
 
   const elections = await db.election.findMany({
-    where: { archived: false, ...(filterStatus ? { status: filterStatus } : {}) },
+    where: { archived: false, ...(filterStatus ? { status: filterStatus } : {}), ...electionScopeWhere(session) },
     orderBy: { createdAt: "desc" },
     include: { _count: { select: { voters: true } } },
   })
 
   const statusCounts = await db.election.groupBy({
     by: ["status"],
-    where: { archived: false },
+    where: { archived: false, ...electionScopeWhere(session) },
     _count: { _all: true },
   })
 
@@ -174,12 +175,14 @@ export default async function ElectionsListPage({
             {totalNonArchived} election{totalNonArchived !== 1 ? "s" : ""} total
           </p>
         </div>
-        <Link
-          href="/elections/new"
-          className="inline-flex items-center justify-center px-5 py-3 rounded-[10px] text-[15px] font-medium text-white transition-colors bg-vh-accent hover:bg-vh-accent-strong"
-        >
-          + New election
-        </Link>
+        {canCreateElections(session) && (
+          <Link
+            href="/elections/new"
+            className="inline-flex items-center justify-center px-5 py-3 rounded-[10px] text-[15px] font-medium text-white transition-colors bg-vh-accent hover:bg-vh-accent-strong"
+          >
+            + New election
+          </Link>
+        )}
       </div>
 
       {/* Filter chips */}
