@@ -170,6 +170,7 @@ const C = {
   accent: "#3F66D9",
   accentStrong: "#2D4DBA",
   accentSoft: "#EEF2FC",
+  accentLine: "#b8d0ef", // oklch(0.85 0.05 255), the receipt-code box border
   success: "#1a8f60",
   successSoft: "#eaf6f0",
   danger: "#dc2626",
@@ -1250,7 +1251,7 @@ function buildBallotReceiptEmailHtml(p: BallotReceiptPayload, opts: BallotReceip
     </td></tr>
     <tr><td style="padding:0 32px 20px;">
       <table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
-        <td style="background:${C.accentSoft};border:1px solid oklch(0.85 0.05 255);border-radius:10px;padding:18px 20px;text-align:center;">
+        <td style="background:${C.accentSoft};border:1px solid ${C.accentLine};border-radius:10px;padding:18px 20px;text-align:center;">
           <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:11.5px;color:${C.muted};letter-spacing:0.06em;text-transform:uppercase;margin-bottom:8px;">${escapeHtml(opts.codeLabel)}</div>
           <div style="font-family:'Courier New',Courier,monospace;font-size:22px;font-weight:700;color:${C.ink};letter-spacing:0.1em;">${code}</div>
         </td>

@@ -108,6 +108,14 @@ To send one: branch from `upstream/main`, cherry-pick the fix commit (leave out 
 - **Fix:** use the already-escaped `title` in the intro line.
 - **To verify:** name an election `A & B`, close it with results emails on, and open the email: the intro reads "A & B has closed."
 
+## 11. Receipt-code box border is written in oklch
+
+- **Status:** fixed on branch `vea/email-templates` (under review). Not sent upstream yet.
+- **Commit:** `fix(email): hex border on the receipt-code box`. It touches `lib/email.ts` only.
+- **Bug:** the receipt and ballot-replaced emails draw the receipt-code box with `border:1px solid oklch(0.85 0.05 255)`. Email clients that don't support oklch (Outlook, older Gmail and Yahoo) drop the declaration, so the box loses its border. Every other email colour is a hex value from the `C` table for this reason.
+- **Fix:** a new `C.accentLine` entry, `#b8d0ef`, which is the same colour converted to sRGB.
+- **To verify:** cast a ballot and open the receipt email in Outlook or the Gmail web app: the code box has a light blue border.
+
 ## 13. The audit export lets anyone holding a receipt code read that ballot
 
 - **Status:** fixed on `vea/export-no-receipt-codes` (2026-12-18), not merged to `vea/main` or sent upstream yet. Draft: `.github/pr-drafts/audit-export-no-receipt-codes.md`.
