@@ -62,11 +62,14 @@ To send one: branch from `upstream/main`, cherry-pick the fix commit (leave out 
 ## 8. Voters can be linked to their ballots by cast time and order
 
 - **Status:** fixed on branch `vea/ballot-secrecy` (under review). Not sent upstream yet. Draft: `.github/pr-drafts/ballot-secrecy.md`.
-- **Commits:** four, each starting `fix(secrecy):`:
+- **Commits:** six starting `fix(secrecy):` and one `docs(security):`:
   - "stop recording when a ballot was cast";
   - "never list ballots in the order they were cast";
   - "rewrite an election's ballot rows when voting closes";
-  - "scrub cast times and insertion order from existing data".
+  - "scrub cast times and insertion order from existing data";
+  - "keep no date, hash or voter time on replaced ballots";
+  - "don't let a failed close-time rewrite go unnoticed";
+  - "replaced ballots, failed rewrites and the write-ahead log" (docs).
 
   They don't cherry-pick cleanly: `app/api/elections/[id]/route.ts`, the backup files and `docker-entrypoint.sh` differ from upstream, so the hunks need re-applying by hand (see the draft).
 - **Bug:** a voter's "voted" update and their ballot's inserts happen in one transaction. The ballot side kept the time and order, which link each voter to their ballot:
@@ -75,12 +78,14 @@ To send one: branch from `upstream/main`, cherry-pick the fix commit (leave out 
   - the audit JSON, BLT export and backups list ballots in insertion (casting) order;
   - each ballot's rows share a Postgres transaction id (`xmin`) with the voter's update;
   - the public receipt lookup returns the receipt's exact creation time.
+  - a replacement moves `Voter.votedAt` to the time of the `ballot.replaced` activity entry, and the superseded receipt keeps its date and the old ballot's hash, which reverses to the first ballot.
 
   Anyone with a backup, database access, or a receipt code plus the voter list could link voters to ballots.
 - **Fix:**
   - no cast times and random ids on ballot rows;
   - random-key order in exports, backups and restores;
-  - a rewrite of the election's ballot rows when voting closes;
+  - replacements leave no date, hash or voter time;
+  - a rewrite of the election's ballot rows when voting closes, then a `VACUUM`; a failure is flagged on the election, retried from a button and on app start;
   - a one-time scrub of existing data in the entrypoint;
   - `SECURITY.md` describes what is and isn't covered.
 - **To verify:** see "How to verify" in the draft.
