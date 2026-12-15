@@ -8,12 +8,13 @@ On its first start, the new image runs a one-time scrub (`docker-entrypoint.sh`,
 - reduces superseded receipts to a dateless marker;
 - rewrites all ballot rows in random order, then vacuums them.
 
-The scrub can't be undone. Any backup taken before it still links voters to ballots, so step (d) deletes them all.
+The scrub can't be undone. The old rows still sit in the write-ahead log and in the tables' free space until step (c2) clears them. Any backup taken before (c2) finishes can still link voters to ballots, so step (d) deletes them all.
 
-Run every command from the staging server, in the `vea-votehost` checkout, on branch `vea/main`, with a terminal that can prompt for passphrases. Commands marked "on the droplet" go over SSH to the droplet. Nothing here runs a write query against the production database, except the deploy itself and the optional rollbacks in (e).
+Run every command from the staging server, in the `vea-votehost` checkout, on branch `vea/main`, with a terminal that can prompt for passphrases. Commands marked "on the droplet" go over SSH to the droplet. The only steps that write to the production database are the deploy itself, step (c2) and the optional rollbacks in (e). Step (c2) needs a database superuser; the `POSTGRES_USER` of the official Postgres image is one.
 
 Rehearsed on staging on 2026-12-15:
 - the backup, its test restore, the deploy and every check in (c);
+- step (c2), including the write-ahead-log scan before and after;
 - the code rollback after the scrub, in (e), on a throwaway copy of the database.
 
 ## 0. Before you start
@@ -36,7 +37,7 @@ rsh()       { ssh "$PROD" "cd $APP_DIR && $1"; }
 prod_psql() { rsh "docker compose exec -T db sh -c 'psql -X -At -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\"'"; }
 ```
 
-Later steps use `$TS`, `$B`, `$L` and, from step (b), `$DEPLOY_START`, so use one shell throughout. If you lose it, run the block above again with `TS` set to the original value (the suffix of `$L`). Then recover `DEPLOY_START` with `rsh "docker inspect -f '{{.State.StartedAt}}' \$(docker compose ps -q app)"`.
+Later steps use `$TS`, `$B`, `$L` and, from step (b), `$DEPLOY_START`, so use one shell throughout. If you lose it, run the block above again with `TS` set to the original value (the suffix of `$L`). Then recover `DEPLOY_START` with `rsh "docker inspect -f '{{.State.StartedAt}}' \$(docker compose ps -q app)"`, and after step (c2) `WAL_DONE=$(head -1 "$L/wal-done.txt")`.
 
 **State before the deploy (read-only).** The droplet's checkout should be clean, on `vea/main`, at the commit it runs, `a50d3ba` at the time of writing:
 
@@ -45,6 +46,9 @@ rsh "git status --short; git rev-parse --abbrev-ref HEAD; git log -1 --format='%
 rsh "docker compose ps --format '{{.Service}} {{.Status}}'" | tee "$L/ps-before.txt"
 echo "SELECT status, count(*) FROM \"Election\" GROUP BY 1 ORDER BY 1;" | prod_psql | tee "$L/elections-before.txt"
 prod_psql < .github/runbooks/ballot-secrecy-checks.sql > "$L/checks-before.txt" 2>&1; cat "$L/checks-before.txt"
+# For the WAL scan in step c2: the tables' file ids as the pre-deploy transactions wrote them, and the database volume
+echo "SELECT relname, relfilenode FROM pg_class WHERE relname IN ('Vote','Voter') ORDER BY 1;" | prod_psql | tee "$L/relfilenodes-before.txt"
+rsh "docker inspect -f '{{range .Mounts}}{{if eq .Destination \"/var/lib/postgresql/data\"}}{{.Name}}{{end}}{{end}}' \$(docker compose ps -q db)" | tee "$L/db-volume.txt"
 ```
 
 Before the deploy, section 10 errors because the column doesn't exist yet. Sections 2 to 6 show the linkage the scrub removes:
@@ -158,9 +162,77 @@ Both `Hash match` and `Counts match` must say `YES`. Delete the downloaded `audi
 
 The app should still work: the dashboard, an election page and the public `/verify/<election id>` page load. No election should show the "Ballot secrecy rewrite didn't finish" warning.
 
-## d. Once verified: delete every backup made before this deploy
+## c2. Clear pre-deploy leftovers from the database files and the write-ahead log
 
-All of these hold the old cast times and the insertion order. Anyone holding one can link voters to their ballots for every election in it.
+After the scrub, the old ballot rows are gone from the tables but not from the disk:
+- **The write-ahead log.** `pg_wal` still holds every pre-deploy voting transaction: the voter's update, the ballot rows and the commit time. Recycled segments are only renamed, so they still decode. A `CHECKPOINT` doesn't change that.
+- **The table files.** VACUUM frees the old row versions' slots but leaves their bytes in the files' free space, including the old cast time, the old id and the original transaction id. A full-page image of such a page, written to the WAL after any later change, copies them again.
+- **The column statistics.** `pg_statistic` keeps samples of each column, including old `createdAt` values and ids.
+
+This step removes all three:
+- it rewrites the two ballot tables and `pg_statistic` into new files;
+- it then pushes at least 2 × `max_wal_size` of throwaway WAL through `pg_wal`, so every segment holding pre-deploy history is either overwritten or deleted.
+
+**What it costs:**
+- Rehearsed on staging, it took about 30 seconds and wrote 2.16 GB of WAL.
+- `VACUUM FULL` locks `Vote` and `BallotReceipt` while it rewrites them, under a second at these sizes. A vote submitted in that moment waits for it.
+- The disk needs room for `pg_wal` to grow to `max_wal_size` (1 GB by default), plus about 100 MB.
+
+```sh
+rsh "df -h /"; echo "SHOW max_wal_size; SELECT pg_size_pretty(sum(size)) FROM pg_ls_waldir();" | prod_psql
+
+VOTE=$(awk -F'|' '$1=="Vote"{print $2}' "$L/relfilenodes-before.txt"); VOTER=$(awk -F'|' '$1=="Voter"{print $2}' "$L/relfilenodes-before.txt"); VOL=$(cat "$L/db-volume.txt")
+echo "Vote=$VOTE Voter=$VOTER volume=$VOL"     # all three must be set
+wal_scan() { rsh "docker run --rm -i -e VOTE=$VOTE -e VOTER=$VOTER -v $VOL:/src:ro postgres:16-alpine sh -s" < .github/runbooks/wal-voting-tx-scan.sh; }
+wal_scan | tee "$L/wal-scan-before.txt" | tail -1       # read-only; expect voting transactions to be found
+
+# 1. Rewrite the ballot tables and the statistics catalog into new files
+printf 'VACUUM (FULL, ANALYZE) "Vote", "BallotReceipt";\nVACUUM FULL pg_statistic;\n' | prod_psql
+
+# 2. Overwrite the write-ahead log
+START=$(echo "SELECT pg_current_wal_lsn();" | prod_psql)
+TARGET=$(echo "SELECT 2 * pg_size_bytes(current_setting('max_wal_size'));" | prod_psql)
+echo "start LSN $START, target $TARGET bytes of new WAL"
+echo 'CREATE TABLE "_wal_overwrite" (filler text);' | prod_psql
+while :; do
+  WRITTEN=$(echo "INSERT INTO \"_wal_overwrite\" SELECT repeat(md5(random()::text), 30) FROM generate_series(1, 50000);
+TRUNCATE \"_wal_overwrite\";
+SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), '$START')::bigint;" | prod_psql | tail -1)
+  printf '\r%s of %s bytes' "$WRITTEN" "$TARGET"
+  [ "$WRITTEN" -ge "$TARGET" ] && break
+done; echo
+printf 'DROP TABLE "_wal_overwrite";\nCHECKPOINT;\nSELECT pg_current_wal_lsn(), pg_wal_lsn_diff(pg_current_wal_lsn(), %s)::bigint;\n' "'$START'" | prod_psql
+WAL_DONE=$(date -u +%Y-%m-%dT%H:%M:%SZ); echo "$WAL_DONE" | tee "$L/wal-done.txt"
+
+# 3. Check (read-only)
+wal_scan | tee "$L/wal-scan-after.txt" | tail -1       # must be: TOTAL voting transactions readable in pg_wal: 0
+echo "SELECT tablename, attname, null_frac FROM pg_stats WHERE tablename IN ('Vote','BallotReceipt') AND attname = 'createdAt';" | prod_psql
+echo "SELECT count(*) FROM pg_class WHERE relname = '_wal_overwrite';" | prod_psql
+```
+
+**Pass criteria:**
+- The last line of the scan is `TOTAL voting transactions readable in pg_wal: 0`.
+- The scan covers every file in `pg_wal`, renamed ones included: each file is decoded as the segment its header says it holds.
+- `createdAt` shows `null_frac` 1 for each table that has rows.
+- `_wal_overwrite` count is 0.
+
+Afterwards `pg_wal` stays at about `max_wal_size` (1 GB). That is normal after heavy writing; Postgres trims it back toward `min_wal_size` over later checkpoints.
+
+**If the loop is interrupted,** for example by Ctrl-C or a lost SSH session, run `echo 'DROP TABLE IF EXISTS "_wal_overwrite";' | prod_psql` and start step 2 again. Nothing else needs undoing.
+
+**Rehearsed on staging on 2026-12-15.**
+- Before the step, 35 voting transactions decoded from `pg_wal`, 6 of them from a renamed file holding an old segment.
+- After it, 0 decoded in all 64 files, 63 of which were renamed. Every file held only segments written during the step.
+- The only bytes of the deleted test elections left anywhere in `pg_wal` were inside full-page images of `pg_statistic`. Staging's statistics still held them because its ballot tables were empty by then, so ANALYZE had nothing to replace them with.
+- In a separate test with 5,000 scrubbed rows, the old ids were still in the table file, its index and `pg_statistic` after a plain VACUUM. After step 1 they were in no file under `base` or `global`.
+
+## d. Once verified: delete every backup made before step c2 finished
+
+Until step c2 finished, the droplet's disk held the pre-deploy voting history in `pg_wal` and in the table files. Any copy made before then is affected:
+- a database dump or app backup from before the deploy holds the cast times and the insertion order;
+- a disk-level copy made before `$WAL_DONE` holds the write-ahead log and the old row bytes, even if it was taken after the deploy.
+
+Anyone holding one can link voters to their ballots for every election in it. The cutoff below is `$WAL_DONE`, also saved in `$L/wal-done.txt`.
 
 **1. The pre-deploy backup from (a):**
 
@@ -171,7 +243,7 @@ rm -rf -- "${B:?}"; ls "$HOME/vea-backups"
 **2. App backups (`.vhbak`) that admins downloaded.** They live wherever each admin saved them: downloads folders, email, cloud drives. This lists every download in the activity log:
 
 ```sh
-echo "SELECT \"createdAt\", \"actorEmail\", metadata FROM \"ActivityLog\" WHERE action = 'admin.backup_download' AND \"createdAt\" < '$DEPLOY_START' ORDER BY 1;" | prod_psql
+echo "SELECT \"createdAt\", \"actorEmail\", metadata FROM \"ActivityLog\" WHERE action = 'admin.backup_download' AND \"createdAt\" < '$WAL_DONE' ORDER BY 1;" | prod_psql
 ```
 
 Ask each admin listed to delete those files and any copies.
@@ -184,20 +256,30 @@ rsh "sudo find / -xdev -type f \( -name '*.vhbak' -o -name '*.dump' -o -name '*.
 
 **4. Any other copies of the database you know of:** other hosts, off-site storage, laptops.
 
-**5. DigitalOcean.** These can't be deleted from here; do them in the control panel or with `doctl`.
-- **Snapshots** (droplet and volume) taken before `$DEPLOY_START` contain the old data. List them with `doctl compute snapshot list --resource droplet` and `doctl compute snapshot list --resource volume`, or on the control panel's **Backups & Snapshots → Snapshots** tab. Delete each one from its **… → Delete** menu or with `doctl compute snapshot delete <id>`.
-- **Automated droplet backups** can't be deleted one by one. DigitalOcean documents no delete action for them, and turning backups off keeps the existing ones until they expire. They expire after 7 days (daily backups) or 4 weeks (weekly backups). List them with `doctl compute droplet backups <droplet-id>` or on the droplet's **Backups & Snapshots** tab, note when the last one taken before `$DEPLOY_START` expires, and don't convert any of them to a snapshot.
+**5. DigitalOcean snapshots.** Delete every droplet or volume snapshot taken before `$WAL_DONE`. List them with `doctl compute snapshot list --resource droplet` and `doctl compute snapshot list --resource volume`, or on the control panel's **Backups & Snapshots → Snapshots** tab. Delete each one from its **… → Delete** menu or with `doctl compute snapshot delete <id>`.
 
-**6. The rollback image tag.** It holds code, not data. Remove it once you're sure you won't roll back:
+**6. DigitalOcean automated backups: leave them on and wait out the old ones.**
+- They can't be deleted one by one: DigitalOcean documents no delete action for them, and turning backups off keeps the existing ones until they expire anyway.
+- Daily backups are kept 7 days and weekly backups 4 weeks. Don't convert any backup taken before `$WAL_DONE` into a snapshot.
+- List them with `doctl compute droplet backups <droplet-id>`, or on the droplet's **Backups & Snapshots** tab.
+- The last affected backup is the last one taken before `$WAL_DONE`. Every affected backup is gone by:
+
+```sh
+echo "daily backups:  all affected ones gone by $(date -u -d "$WAL_DONE + 7 days" +%Y-%m-%d)"
+echo "weekly backups: all affected ones gone by $(date -u -d "$WAL_DONE + 28 days" +%Y-%m-%d)" | tee -a "$L/wal-done.txt"
+```
+
+Use the date for your droplet's schedule; if unsure, the weekly one. Until then, don't restore from or download a backup taken before `$WAL_DONE`. A restore would bring back the pre-deploy data.
+
+**7. The rollback image tag.** It holds code, not data. Remove it once you're sure you won't roll back:
 
 ```sh
 rsh "docker rmi votehost-rollback:pre-secrecy-$TS"
 ```
 
 **Still present after this step** (see `SECURITY.md`, "not covered"):
-- The droplet's write-ahead log (`pg_wal`) holds the pre-deploy voting transactions until new WAL overwrites them, which on a quiet server can take weeks.
-- Any DigitalOcean backup taken in that period copies it, so even backups taken after the deploy can contain pre-deploy cast order until the WAL has turned over.
-- Recycling the WAL to shorten this was considered and declined.
+- **Freed disk blocks.** The WAL segments and table files that step c2 deleted are freed by the filesystem, not wiped. Their blocks keep the old bytes until the filesystem reuses them, and a block-level disk image could include them.
+- **Later elections.** Their voting transactions are in the WAL until it turns over, and the close-time rewrite leaves their old row bytes in the table files. Step c2 can be run again after any election closes to clear these too.
 
 ## e. Rollback
 
