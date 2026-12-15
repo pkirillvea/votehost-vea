@@ -142,6 +142,56 @@ async function main() {
 main().catch(err => { console.error('Pre-push global backfill error:', err); process.exit(1); });
 "
 
+echo "Running pre-push migration: ballot secrecy scrub..."
+# Ballot secrecy (lib/ballotRows.ts): Vote and BallotReceipt rows must not record
+# when, or in what order, a ballot was cast, because Voter.votedAt is written in
+# the same transaction. For rows stored before this fix: clear createdAt, replace
+# the time-ordered cuid ids with random UUIDs, keep only the day a receipt was
+# superseded, and rewrite every row in random order (which also gives them one
+# shared transaction id). The schema now has createdAt optional with no default;
+# this makes the column match first. Runs only while Vote.createdAt is still
+# NOT NULL, i.e. once per install. Contents and tally hashes are unchanged.
+node - <<'NODE'
+const { Client } = require('pg');
+async function main() {
+  const c = new Client({ connectionString: process.env.DATABASE_URL });
+  await c.connect();
+  const col = async (t, name) => (await c.query(
+    "SELECT is_nullable FROM information_schema.columns WHERE table_name = $1 AND column_name = $2", [t, name]
+  )).rows[0];
+  const vCreated = await col('Vote', 'createdAt');
+  if (!vCreated || vCreated.is_nullable !== 'NO') {
+    console.log('Ballot secrecy scrub: no action needed');
+    await c.end();
+    return;
+  }
+  const tables = [['Vote', '"electionId", "id"']];
+  if (await col('BallotReceipt', 'createdAt')) tables.push(['BallotReceipt', '"electionId", "receiptCode"']);
+  try {
+    await c.query('BEGIN');
+    for (const [t, order] of tables) {
+      await c.query(`ALTER TABLE "${t}" ALTER COLUMN "createdAt" DROP NOT NULL, ALTER COLUMN "createdAt" DROP DEFAULT`);
+      await c.query(`UPDATE "${t}" SET "createdAt" = NULL, "id" = gen_random_uuid()::text`);
+      if (t === 'BallotReceipt' && await col('BallotReceipt', 'supersededAt')) {
+        await c.query(`UPDATE "BallotReceipt" SET "supersededAt" = date_trunc('day', "supersededAt") WHERE "supersededAt" IS NOT NULL`);
+      }
+      await c.query(`CREATE TEMP TABLE "_scrub_${t}" ON COMMIT DROP AS SELECT * FROM "${t}"`);
+      await c.query(`DELETE FROM "${t}"`);
+      const r = await c.query(`INSERT INTO "${t}" SELECT * FROM "_scrub_${t}" ORDER BY ${order}`);
+      console.log(`Ballot secrecy scrub: ${t}: ${r.rowCount} row(s) rewritten`);
+    }
+    await c.query('COMMIT');
+  } catch (e) {
+    await c.query('ROLLBACK').catch(() => {});
+    throw e;
+  }
+  // Remove the old row versions now rather than at the next autovacuum.
+  for (const [t] of tables) await c.query(`VACUUM "${t}"`).catch(() => {});
+  await c.end();
+}
+main().catch(err => { console.error('Pre-push ballot secrecy scrub error:', err); process.exit(1); });
+NODE
+
 echo "Applying database schema..."
 node node_modules/prisma/build/index.js db push --accept-data-loss
 echo "Schema applied."

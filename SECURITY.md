@@ -37,6 +37,25 @@ When weighted voting is enabled, each `Vote` row stores the voter's weight at ca
 - The audit export surfaces weighted *aggregates* only — it never reveals per-ballot weight in a way that can be directly matched to a named voter.
 - This risk is inherent to any weighted ballot system and is documented here for transparency.
 
+## Cast times and ballot order
+
+A voter's "voted" flag and time (`Voter.votedAt`) are written in the same database transaction as their ballot's `Vote` rows and `BallotReceipt`. Anything on the ballot side that records *when*, or *in what order*, a ballot was cast would therefore link each voter to their ballot. VoteHost does not record either:
+
+- `Vote` and `BallotReceipt` store no cast time (`createdAt` is always null) and use random UUID ids (a `cuid()` id embeds a timestamp).
+- A superseded receipt stores only the UTC day it was superseded.
+- The public receipt lookup says whether a receipt exists, not when it was recorded.
+- Exports (audit JSON, BLT, CVR) and backups list ballots and receipts by random keys (ballot id, receipt code), never in insertion order. Restoring an archive made before this protection stores its ballots without cast times or insertion order.
+- When voting closes, the election's ballot rows are rewritten in random order in one transaction (`lib/rewriteBallotRows.ts`). Afterwards the stored order and the rows' Postgres transaction ids (`xmin`) no longer reflect when each ballot was cast.
+- At upgrade, `docker-entrypoint.sh` applies the same treatment once to ballots stored by earlier versions.
+
+What this does **not** cover:
+
+- **Live database access while voting is open.** Someone who can read the database during voting can watch ballots arrive. This is the server-trust model above.
+- **Storage-level copies.** Deleted row versions remain on disk until vacuumed and overwritten, and in the write-ahead log. Disk snapshots, WAL archives and database server logs taken while voting was open are outside this protection.
+- **Backup archives made before this protection** contain cast times. Replace them with new backups and delete the old ones.
+- **Receipt emails.** The mail server sees each recipient's address next to their receipt code, and the receipt code identifies the ballot through the audit export.
+- **Who replaced a ballot.** The activity log records when a replacement happened, and `Voter.votedAt` moves to the same time, so staff can see which voter replaced their ballot, though not what either ballot contained.
+
 ## Supported versions
 
 Only the latest release is supported with security fixes.
