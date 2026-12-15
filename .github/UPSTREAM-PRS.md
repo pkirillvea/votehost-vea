@@ -69,7 +69,8 @@ To send one: branch from `upstream/main`, cherry-pick the fix commit (leave out 
   - "scrub cast times and insertion order from existing data";
   - "keep no date, hash or voter time on replaced ballots";
   - "don't let a failed close-time rewrite go unnoticed";
-  - "replaced ballots, failed rewrites and the write-ahead log" (docs).
+  - "replaced ballots, failed rewrites and the write-ahead log" (docs);
+  - later on `vea/main`: "rewrite ballot rows in SQL and VACUUM FULL them at close" (`fix(secrecy)`) and "script to clear voting history from the WAL after an election" (`feat(secrecy)`, `scripts/`, generic enough for upstream).
 
   They don't cherry-pick cleanly: `app/api/elections/[id]/route.ts`, the backup files and `docker-entrypoint.sh` differ from upstream, so the hunks need re-applying by hand (see the draft).
 - **Bug:** a voter's "voted" update and their ballot's inserts happen in one transaction. The ballot side kept the time and order, which link each voter to their ballot:
@@ -85,7 +86,8 @@ To send one: branch from `upstream/main`, cherry-pick the fix commit (leave out 
   - no cast times and random ids on ballot rows;
   - random-key order in exports, backups and restores;
   - replacements leave no date, hash or voter time;
-  - a rewrite of the election's ballot rows when voting closes, then a `VACUUM`; a failure is flagged on the election, retried from a button and on app start;
+  - a rewrite of the election's ballot rows in SQL when voting closes, then `VACUUM (FULL, ANALYZE)` of the ballot tables and `VACUUM FULL pg_statistic`; a failure of either is flagged on the election, retried from a button and on app start;
+  - `scripts/post-election-wal-scrub.sh` clears the WAL after an election, and checks it;
   - a one-time scrub of existing data in the entrypoint;
   - `SECURITY.md` describes what is and isn't covered.
 - **To verify:** see "How to verify" in the draft.

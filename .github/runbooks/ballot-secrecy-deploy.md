@@ -46,9 +46,8 @@ rsh "git status --short; git rev-parse --abbrev-ref HEAD; git log -1 --format='%
 rsh "docker compose ps --format '{{.Service}} {{.Status}}'" | tee "$L/ps-before.txt"
 echo "SELECT status, count(*) FROM \"Election\" GROUP BY 1 ORDER BY 1;" | prod_psql | tee "$L/elections-before.txt"
 prod_psql < .github/runbooks/ballot-secrecy-checks.sql > "$L/checks-before.txt" 2>&1; cat "$L/checks-before.txt"
-# For the WAL scan in step c2: the tables' file ids as the pre-deploy transactions wrote them, and the database volume
-echo "SELECT relname, relfilenode FROM pg_class WHERE relname IN ('Vote','Voter') ORDER BY 1;" | prod_psql | tee "$L/relfilenodes-before.txt"
-rsh "docker inspect -f '{{range .Mounts}}{{if eq .Destination \"/var/lib/postgresql/data\"}}{{.Name}}{{end}}{{end}}' \$(docker compose ps -q db)" | tee "$L/db-volume.txt"
+# For the WAL scan in step c2: the file id "Vote" had when the pre-deploy transactions were written
+echo "SELECT relfilenode FROM pg_class WHERE relname = 'Vote';" | prod_psql | tee "$L/vote-file-before.txt"
 ```
 
 Before the deploy, section 10 errors because the column doesn't exist yet. Sections 2 to 6 show the linkage the scrub removes:
@@ -109,7 +108,7 @@ rsh "git rev-parse HEAD" | tee "$L/rollback-commit.txt"
 rsh "IMG=\$(docker inspect --format '{{.Config.Image}}' \$(docker compose ps -q app)); echo \$IMG; docker tag \$IMG votehost-rollback:pre-secrecy-$TS" | tee "$L/rollback-image.txt"
 
 rsh "git fetch origin && git checkout vea/main && git merge --ff-only origin/vea/main && git log -1 --format='%h %s'"
-rsh "git merge-base --is-ancestor 94ac11d HEAD && git merge-base --is-ancestor 0e2c61d HEAD && test -f lib/rewriteBallotRows.ts && test ! -e lib/emailTemplates.ts && echo 'OK: ballot secrecy in, email templates not'"
+rsh "git merge-base --is-ancestor 94ac11d HEAD && git merge-base --is-ancestor 0e2c61d HEAD && test -f lib/rewriteBallotRows.ts && test -x scripts/post-election-wal-scrub.sh && test ! -e lib/emailTemplates.ts && echo 'OK: ballot secrecy in, email templates not'"
 ```
 
 Stop if the last line doesn't print `OK`. Then build and start:
@@ -169,61 +168,42 @@ After the scrub, the old ballot rows are gone from the tables but not from the d
 - **The table files.** VACUUM frees the old row versions' slots but leaves their bytes in the files' free space, including the old cast time, the old id and the original transaction id. A full-page image of such a page, written to the WAL after any later change, copies them again.
 - **The column statistics.** `pg_statistic` keeps samples of each column, including old `createdAt` values and ids.
 
-This step removes all three:
-- it rewrites the two ballot tables and `pg_statistic` into new files;
-- it then pushes at least 2 × `max_wal_size` of throwaway WAL through `pg_wal`, so every segment holding pre-deploy history is either overwritten or deleted.
+This step removes all three, with `scripts/post-election-wal-scrub.sh`, the same script that is run after each election closes (SECURITY.md, "After each election closes"):
+1. it rewrites the two ballot tables and `pg_statistic` into new files (`VACUUM FULL`);
+2. it pushes at least 2 × `max_wal_size` of throwaway WAL through `pg_wal`, so every segment holding pre-deploy history is either overwritten or deleted, then runs `CHECKPOINT`;
+3. it decodes every file in `pg_wal` before and after, renamed ones included (`scripts/wal-voting-tx-scan.sh`), and fails unless none holds a voting transaction or WAL from before step 2.
+
+It refuses to start while an election is open, due to open within two hours, or has a pending secrecy rewrite. A draft whose automatic opening already failed only gets a warning.
 
 **What it costs:**
-- Rehearsed on staging, it took about 30 seconds and wrote 2.16 GB of WAL.
-- `VACUUM FULL` locks `Vote` and `BallotReceipt` while it rewrites them, under a second at these sizes. A vote submitted in that moment waits for it.
-- The disk needs room for `pg_wal` to grow to `max_wal_size` (1 GB by default), plus about 100 MB.
+- Rehearsed on staging, it took about 1.5 minutes and wrote 2 GB of WAL.
+- `VACUUM FULL` locks `Vote` and `BallotReceipt` while it rewrites them, under a second at these sizes. With no election open, nothing waits for it.
+- The disk needs room for `pg_wal` to grow to `max_wal_size` (1 GB by default), plus about 300 MB. The script checks this first.
 
 ```sh
-rsh "df -h /"; echo "SHOW max_wal_size; SELECT pg_size_pretty(sum(size)) FROM pg_ls_waldir();" | prod_psql
+VOTE_BEFORE=$(cat "$L/vote-file-before.txt"); echo "pre-deploy Vote file: $VOTE_BEFORE"     # must be a number
+rsh "EXTRA_VOTE_FILES=$VOTE_BEFORE scripts/post-election-wal-scrub.sh" 2>&1 | tee "$L/wal-scrub.txt"
+WAL_DONE=$(sed -n 's/^OK: no voting transaction and no WAL from before \([^ ]*\) remains.*/\1/p' "$L/wal-scrub.txt"); echo "$WAL_DONE" | tee "$L/wal-done.txt"
 
-VOTE=$(awk -F'|' '$1=="Vote"{print $2}' "$L/relfilenodes-before.txt"); VOTER=$(awk -F'|' '$1=="Voter"{print $2}' "$L/relfilenodes-before.txt"); VOL=$(cat "$L/db-volume.txt")
-echo "Vote=$VOTE Voter=$VOTER volume=$VOL"     # all three must be set
-wal_scan() { rsh "docker run --rm -i -e VOTE=$VOTE -e VOTER=$VOTER -v $VOL:/src:ro postgres:16-alpine sh -s" < .github/runbooks/wal-voting-tx-scan.sh; }
-wal_scan | tee "$L/wal-scan-before.txt" | tail -1       # read-only; expect voting transactions to be found
-
-# 1. Rewrite the ballot tables and the statistics catalog into new files
-printf 'VACUUM (FULL, ANALYZE) "Vote", "BallotReceipt";\nVACUUM FULL pg_statistic;\n' | prod_psql
-
-# 2. Overwrite the write-ahead log
-START=$(echo "SELECT pg_current_wal_lsn();" | prod_psql)
-TARGET=$(echo "SELECT 2 * pg_size_bytes(current_setting('max_wal_size'));" | prod_psql)
-echo "start LSN $START, target $TARGET bytes of new WAL"
-echo 'CREATE TABLE "_wal_overwrite" (filler text);' | prod_psql
-while :; do
-  WRITTEN=$(echo "INSERT INTO \"_wal_overwrite\" SELECT repeat(md5(random()::text), 30) FROM generate_series(1, 50000);
-TRUNCATE \"_wal_overwrite\";
-SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), '$START')::bigint;" | prod_psql | tail -1)
-  printf '\r%s of %s bytes' "$WRITTEN" "$TARGET"
-  [ "$WRITTEN" -ge "$TARGET" ] && break
-done; echo
-printf 'DROP TABLE "_wal_overwrite";\nCHECKPOINT;\nSELECT pg_current_wal_lsn(), pg_wal_lsn_diff(pg_current_wal_lsn(), %s)::bigint;\n' "'$START'" | prod_psql
-WAL_DONE=$(date -u +%Y-%m-%dT%H:%M:%SZ); echo "$WAL_DONE" | tee "$L/wal-done.txt"
-
-# 3. Check (read-only)
-wal_scan | tee "$L/wal-scan-after.txt" | tail -1       # must be: TOTAL voting transactions readable in pg_wal: 0
+# Read-only
 echo "SELECT tablename, attname, null_frac FROM pg_stats WHERE tablename IN ('Vote','BallotReceipt') AND attname = 'createdAt';" | prod_psql
-echo "SELECT count(*) FROM pg_class WHERE relname = '_wal_overwrite';" | prod_psql
 ```
 
 **Pass criteria:**
-- The last line of the scan is `TOTAL voting transactions readable in pg_wal: 0`.
-- The scan covers every file in `pg_wal`, renamed ones included: each file is decoded as the segment its header says it holds.
+- The "Before" scan finds voting transactions (`TOTAL voting transactions readable in pg_wal:` more than 0). If it finds none, check that the `"Vote" files` line includes `$VOTE_BEFORE`.
+- The "After" scan shows `OLDER files holding ... or earlier: 0` and `TOTAL voting transactions readable in pg_wal: 0`, and the script ends with `OK: ...` (exit status 0).
+- `$WAL_DONE` is set. If it's empty, the script didn't pass: read `$L/wal-scrub.txt`.
 - `createdAt` shows `null_frac` 1 for each table that has rows.
-- `_wal_overwrite` count is 0.
 
 Afterwards `pg_wal` stays at about `max_wal_size` (1 GB). That is normal after heavy writing; Postgres trims it back toward `min_wal_size` over later checkpoints.
 
-**If the loop is interrupted,** for example by Ctrl-C or a lost SSH session, run `echo 'DROP TABLE IF EXISTS "_wal_overwrite";' | prod_psql` and start step 2 again. Nothing else needs undoing.
+**If it's interrupted,** for example by Ctrl-C or a lost SSH session, run it again. It drops its scratch table `_wal_overwrite` on exit and on the next start; to drop it by hand, `echo 'DROP TABLE IF EXISTS "_wal_overwrite";' | prod_psql`. Nothing else needs undoing.
 
 **Rehearsed on staging on 2026-12-15.**
 - Before the step, 35 voting transactions decoded from `pg_wal`, 6 of them from a renamed file holding an old segment.
 - After it, 0 decoded in all 64 files, 63 of which were renamed. Every file held only segments written during the step.
 - The only bytes of the deleted test elections left anywhere in `pg_wal` were inside full-page images of `pg_statistic`. Staging's statistics still held them because its ballot tables were empty by then, so ANALYZE had nothing to replace them with.
+- The script was then run on staging (1m23s; after: 0 older files, 0 voting transactions, 64 files) and on an isolated copy with 50,000 `Vote` rows (617 voting transactions before, 0 after, 1m16s).
 - In a separate test with 5,000 scrubbed rows, the old ids were still in the table file, its index and `pg_statistic` after a plain VACUUM. After step 1 they were in no file under `base` or `global`.
 
 ## d. Once verified: delete every backup made before step c2 finished
