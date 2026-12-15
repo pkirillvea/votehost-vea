@@ -28,12 +28,14 @@ export async function GET(
   // SECURITY.md "deniable replacement".
   const receipt = await db.ballotReceipt.findUnique({
     where: { receiptCode: code },
-    select: { electionId: true, createdAt: true },
+    select: { electionId: true },
   })
 
   if (!receipt || receipt.electionId !== electionId) {
     return NextResponse.json({ found: false })
   }
 
-  return NextResponse.json({ found: true, createdAt: receipt.createdAt.toISOString() })
+  // No timestamp: when a receipt was recorded, compared with Voter.votedAt, would
+  // tell anyone holding the code whose ballot it is.
+  return NextResponse.json({ found: true })
 }

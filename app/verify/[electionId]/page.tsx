@@ -136,7 +136,7 @@ export default async function VerifyPage({
               This does not reveal what you voted for.
             </p>
           </div>
-          <ReceiptLookupForm electionId={electionId} initialCode={code} timeZone={tz} />
+          <ReceiptLookupForm electionId={electionId} initialCode={code} />
         </div>
         <PoweredBy />
       </div>

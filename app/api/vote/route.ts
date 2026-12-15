@@ -9,6 +9,10 @@ import { findVoterIdByToken } from "@/lib/voterToken"
 import { recordActivity } from "@/lib/recordActivity"
 import { getClientIp } from "@/lib/clientIp"
 
+function startOfUtcDay(d: Date): Date {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
+}
+
 function alreadyVotedResponse(canReplace: boolean) {
   if (canReplace) {
     return NextResponse.json({ error: "You have already voted", canReplace: true }, { status: 409 })
@@ -297,7 +301,8 @@ export async function POST(req: Request) {
         // so a third party cannot detect that this ballot was replaced.
         await tx.ballotReceipt.update({
           where: { id: existingReceiptId! },
-          data: { supersededAt: new Date() },
+          // The day only: Voter.votedAt is updated in this same transaction.
+          data: { supersededAt: startOfUtcDay(new Date()) },
         })
         await tx.vote.createMany({ data: voteRecords })
         await tx.ballotReceipt.create({

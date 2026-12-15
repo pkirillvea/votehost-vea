@@ -5,21 +5,17 @@ import { useState } from "react"
 export default function ReceiptLookupForm({
   electionId,
   initialCode,
-  timeZone,
 }: {
   electionId: string
   initialCode?: string
-  timeZone: string
 }) {
   const [code, setCode] = useState(initialCode ?? "")
   const [status, setStatus] = useState<"idle" | "loading" | "found" | "not-found" | "error">("idle")
-  const [foundAt, setFoundAt] = useState<string | null>(null)
 
   async function lookup() {
     const trimmed = code.trim().toUpperCase()
     if (!trimmed) return
     setStatus("loading")
-    setFoundAt(null)
     try {
       const res = await fetch(
         `/api/verify/${electionId}/receipt?code=${encodeURIComponent(trimmed)}`
@@ -31,7 +27,6 @@ export default function ReceiptLookupForm({
       const data = await res.json()
       if (data.found) {
         setStatus("found")
-        setFoundAt(data.createdAt ?? null)
       } else {
         setStatus("not-found")
       }
@@ -96,11 +91,6 @@ export default function ReceiptLookupForm({
           style={{ background: "var(--vh-success-soft)", border: "1px solid oklch(0.78 0.08 155)", color: "oklch(0.30 0.10 155)" }}
         >
           ✓ Ballot found — this receipt code is recorded in this election.
-          {foundAt && (
-            <span style={{ opacity: 0.75 }}>
-              {" "}Recorded {new Date(foundAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone })}.
-            </span>
-          )}
         </div>
       )}
 

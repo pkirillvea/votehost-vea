@@ -193,8 +193,14 @@ model VoterTokenHistory {
 
 // Vote has no voterId — anonymity by design.
 // WHO voted is on Voter.hasVoted; WHAT was voted is here with no voter linkage.
+// Ballot secrecy: nothing on Vote or BallotReceipt may record when, or in what
+// order, a ballot was cast. Voter.votedAt is written in the same transaction, so
+// a cast time or a time-ordered id here would link each voter to their ballot.
+// Ids are random UUIDs (cuid() embeds a timestamp), createdAt is no longer
+// written, and lib/ballotRows.ts rewrites an election's rows in random order
+// when voting closes.
 model Vote {
-  id          String   @id @default(cuid())
+  id          String   @id @default(uuid())
   electionId  String
   questionId  String
   optionId    String?
@@ -202,7 +208,8 @@ model Vote {
   writeInText String?
   ballotId    String?
   weight      Int      @default(1)
-  createdAt   DateTime @default(now())
+  /// Deprecated: no longer written (always null). Kept so the column isn't dropped.
+  createdAt   DateTime?
 
   election Election  @relation(fields: [electionId], references: [id], onDelete: Cascade)
   question Question  @relation(fields: [questionId], references: [id], onDelete: Cascade)
@@ -213,15 +220,18 @@ model Vote {
 }
 
 model BallotReceipt {
-  id          String   @id @default(cuid())
+  id          String   @id @default(uuid())
   electionId  String
   receiptCode String   @unique
   ballotHash  String
   ballotId    String?
-  createdAt   DateTime @default(now())
+  /// Deprecated: no longer written (always null). See the note on Vote.
+  createdAt   DateTime?
   // Set when this receipt's ballot is replaced. Superseded receipts are kept
   // (not deleted) so the public /verify endpoint cannot reveal that a voter
-  // re-voted — see SECURITY.md "deniable replacement".
+  // re-voted — see SECURITY.md "deniable replacement". Only whether it is set
+  // matters; the value is the UTC day, not the time, because Voter.votedAt is
+  // updated in the same transaction.
   supersededAt DateTime?
 
   election Election @relation(fields: [electionId], references: [id], onDelete: Cascade)
