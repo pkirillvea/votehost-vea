@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { unlink } from "node:fs/promises"
 import { join } from "node:path"
 import { db } from "@/lib/db"
+import { rewriteBallotRowsSafely } from "@/lib/rewriteBallotRows"
 import { ElectionBaseSchema, ElectionSchema } from "@/lib/validations"
 import { sendElectionCompletedStaffNotice, sendElectionExtendedNoticeToUnvoted, sendElectionExtendedStaffNotice, sendElectionPendingReviewStaffNotice } from "@/lib/email"
 import { canActivate, CANNOT_ACTIVATE_MESSAGES, contestedQuestionWhere } from "@/lib/canActivate"
@@ -276,6 +277,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
 
   const election = await db.election.update({ where: { id }, data: updates })
+
+  // Voting has stopped: store ballot rows without their cast order (both COMPLETED
+  // and PENDING_REVIEW). Before the tally hash below; the contents don't change.
+  if (transitioningToEnd) await rewriteBallotRowsSafely(id)
 
   if (extending && before.endsAt && election.endsAt) {
     const newEndsAt = election.endsAt

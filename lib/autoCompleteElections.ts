@@ -1,4 +1,5 @@
 import { db } from "@/lib/db"
+import { rewriteBallotRowsSafely } from "@/lib/rewriteBallotRows"
 import { computeTallyHash } from "@/lib/verification"
 import { sendElectionResultsEmail } from "@/lib/sendElectionResultsEmail"
 import { recordActivity } from "@/lib/recordActivity"
@@ -34,6 +35,7 @@ export async function autoCompleteElections(): Promise<string[]> {
           ...(alreadyNotified ? {} : { reviewNoticeSentAt: now }),
         },
       })
+      await rewriteBallotRowsSafely(id)
       await recordActivity({
         system: true,
         action: "election.enter_review",
@@ -67,6 +69,9 @@ export async function autoCompleteElections(): Promise<string[]> {
         where: { id },
         data: { status: "COMPLETED", tallyHash: hash, tallyHashSetAt: new Date() },
       })
+      // Voting has stopped: store ballot rows without their cast order. The
+      // contents don't change, so the hash above still matches.
+      await rewriteBallotRowsSafely(id)
 
       await recordActivity({
         system: true,
