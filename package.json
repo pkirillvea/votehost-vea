@@ -8,8 +8,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "npx tsx lib/similarity.test.ts && npx tsx lib/verification.test.ts && npx tsx lib/emailVerify.test.ts && npx tsx lib/electionAccessRules.test.ts && npx tsx lib/electionAccessCoverage.test.ts && npx tsx lib/ballotRows.test.ts",
-    "test:access": "npx tsx lib/electionAccessCoverage.test.ts && npx tsx lib/ballotRows.test.ts"
+    "test": "npx tsx lib/similarity.test.ts && npx tsx lib/verification.test.ts && npx tsx lib/emailVerify.test.ts && npx tsx lib/electionAccessRules.test.ts && npx tsx lib/electionAccessCoverage.test.ts && npx tsx lib/ballotRows.test.ts && npx tsx lib/rewriteBallotRows.test.ts",
+    "test:access": "npx tsx lib/electionAccessCoverage.test.ts && npx tsx lib/ballotRows.test.ts && npx tsx lib/rewriteBallotRows.test.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.4.1",

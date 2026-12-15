@@ -32,6 +32,7 @@ export async function autoCompleteElections(): Promise<string[]> {
         data: {
           status: "PENDING_REVIEW",
           endsAt: now,
+          ballotRewritePending: true, // cleared by rewriteBallotRowsSafely below
           ...(alreadyNotified ? {} : { reviewNoticeSentAt: now }),
         },
       })
@@ -67,7 +68,12 @@ export async function autoCompleteElections(): Promise<string[]> {
 
       await db.election.update({
         where: { id },
-        data: { status: "COMPLETED", tallyHash: hash, tallyHashSetAt: new Date() },
+        data: {
+          status: "COMPLETED",
+          tallyHash: hash,
+          tallyHashSetAt: new Date(),
+          ballotRewritePending: true, // cleared by rewriteBallotRowsSafely below
+        },
       })
       // Voting has stopped: store ballot rows without their cast order. The
       // contents don't change, so the hash above still matches.

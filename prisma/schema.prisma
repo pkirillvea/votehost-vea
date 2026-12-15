@@ -89,6 +89,13 @@ model Election {
   tallyHash      String?
   tallyHashSetAt DateTime?
 
+  // True from the moment voting closes until rewriteBallotRows has stored this
+  // election's ballot rows without their cast order (lib/rewriteBallotRows.ts).
+  // Set in the same update that closes the election and cleared inside the
+  // rewrite's transaction, so a failed or interrupted rewrite leaves it true:
+  // the admin page then warns and offers a retry, and the app retries on start.
+  ballotRewritePending Boolean @default(false)
+
   reviewNoticeSentAt DateTime?  // set when PENDING_REVIEW notice is sent to staff
 
   // Write-in review / finalization

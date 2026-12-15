@@ -156,6 +156,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     updates.endsAt = now.toISOString()
     updates.reopenedAt = null
     updates.reopenedById = null
+    // Cleared by rewriteBallotRows below; stays set if it fails.
+    updates.ballotRewritePending = true
 
     // Write-in elections need an admin review pass before the tally is sealed.
     if (await electionHasWriteIns(id)) {

@@ -9,6 +9,7 @@ import ElectionForm from "@/components/admin/ElectionForm"
 import ElectionTabs from "@/components/admin/ElectionTabs"
 import BallotLockBanner from "@/components/admin/BallotLockBanner"
 import FullTurnoutBanner from "@/components/admin/FullTurnoutBanner"
+import BallotRewriteBanner from "@/components/admin/BallotRewriteBanner"
 import DiscardBallotButton from "@/components/admin/DiscardBallotButton"
 import PurgeImagesButton from "@/components/admin/PurgeImagesButton"
 import DeleteElectionButton from "@/components/admin/DeleteElectionButton"
@@ -70,6 +71,9 @@ export default async function EditElectionPage({ params }: { params: Promise<{ i
         <span>{election.title}</span>
       </div>
       <ElectionTabs electionId={id} />
+      {election.ballotRewritePending && (isClosed || isPendingReview) && (
+        <BallotRewriteBanner electionId={id} />
+      )}
       <BallotLockBanner
         firstVoteAt={election.firstVoteAt?.toISOString() ?? null}
         ballotResetAt={election.ballotResetAt?.toISOString() ?? null}
