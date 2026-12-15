@@ -146,10 +146,11 @@ echo "Running pre-push migration: ballot secrecy scrub..."
 # Ballot secrecy (lib/ballotRows.ts): Vote and BallotReceipt rows must not record
 # when, or in what order, a ballot was cast, because Voter.votedAt is written in
 # the same transaction. For rows stored before this fix: clear createdAt, replace
-# the time-ordered cuid ids with random UUIDs, keep only the day a receipt was
-# superseded, and rewrite every row in random order (which also gives them one
-# shared transaction id). The schema now has createdAt optional with no default;
-# this makes the column match first. Runs only while Vote.createdAt is still
+# the time-ordered cuid ids with random UUIDs, reduce a superseded receipt to a
+# dateless marker (dropping the replaced ballot's hash and id), and rewrite
+# every row in random order (which also gives them one shared transaction id).
+# The schema now has createdAt optional with no default; this makes the column
+# match first. Runs only while Vote.createdAt is still
 # NOT NULL, i.e. once per install. Contents and tally hashes are unchanged.
 node - <<'NODE'
 const { Client } = require('pg');
@@ -173,7 +174,9 @@ async function main() {
       await c.query(`ALTER TABLE "${t}" ALTER COLUMN "createdAt" DROP NOT NULL, ALTER COLUMN "createdAt" DROP DEFAULT`);
       await c.query(`UPDATE "${t}" SET "createdAt" = NULL, "id" = gen_random_uuid()::text`);
       if (t === 'BallotReceipt' && await col('BallotReceipt', 'supersededAt')) {
-        await c.query(`UPDATE "BallotReceipt" SET "supersededAt" = date_trunc('day', "supersededAt") WHERE "supersededAt" IS NOT NULL`);
+        // Superseded receipts keep only the fact (SUPERSEDED_MARKER etc. in lib/ballotRows.ts).
+        const clearBallotId = (await col('BallotReceipt', 'ballotId')) ? ', "ballotId" = NULL' : '';
+        await c.query(`UPDATE "BallotReceipt" SET "supersededAt" = '1970-01-01T00:00:00Z', "ballotHash" = 'superseded'${clearBallotId} WHERE "supersededAt" IS NOT NULL`);
       }
       await c.query(`CREATE TEMP TABLE "_scrub_${t}" ON COMMIT DROP AS SELECT * FROM "${t}"`);
       await c.query(`DELETE FROM "${t}"`);

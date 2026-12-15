@@ -230,8 +230,9 @@ model BallotReceipt {
   // Set when this receipt's ballot is replaced. Superseded receipts are kept
   // (not deleted) so the public /verify endpoint cannot reveal that a voter
   // re-voted — see SECURITY.md "deniable replacement". Only whether it is set
-  // matters; the value is the UTC day, not the time, because Voter.votedAt is
-  // updated in the same transaction.
+  // matters: it always holds the same marker (1970-01-01, SUPERSEDED_MARKER in
+  // lib/ballotRows.ts), never a real date, and ballotHash/ballotId are cleared
+  // at the same time, so superseded receipts can't be told apart.
   supersededAt DateTime?
 
   election Election @relation(fields: [electionId], references: [id], onDelete: Cascade)

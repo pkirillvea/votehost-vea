@@ -10,6 +10,13 @@
 // listed in an order derived from random values (ballotId, receiptCode, id),
 // and are rewritten in that order when voting closes (rewriteBallotRows), which
 // also gives them all the same Postgres transaction id (xmin).
+//
+// A superseded receipt (its ballot was replaced) keeps nothing but its code:
+// supersededAt holds a fixed marker rather than a date, and the hash and id of
+// the deleted ballot are cleared. A replacement is visible elsewhere (the
+// activity log records when one happened), so a replacement date, or the old
+// ballot's hash, would tell anyone who knows who replaced which receipt was
+// theirs and what their first ballot said.
 
 import { randomUUID } from "node:crypto"
 
@@ -28,8 +35,25 @@ type ReceiptRow = {
   id?: string
   electionId: string
   receiptCode: string
+  ballotHash: string
+  ballotId?: string | null
   createdAt?: unknown
   supersededAt?: Date | string | null
+}
+
+/**
+ * The only value supersededAt ever holds: "superseded", with no date. A
+ * timestamp column keeps the schema unchanged, so older code still reads any
+ * non-null value as superseded.
+ */
+export const SUPERSEDED_MARKER = new Date(0)
+
+/** Stands in for the deleted ballot's hash on a superseded receipt. */
+export const SUPERSEDED_BALLOT_HASH = "superseded"
+
+/** The fields a receipt gets when its ballot is replaced. */
+export function supersededReceiptFields() {
+  return { supersededAt: SUPERSEDED_MARKER, ballotHash: SUPERSEDED_BALLOT_HASH, ballotId: null }
 }
 
 const cmp = (a: string | number | null | undefined, b: string | number | null | undefined): number => {
@@ -56,11 +80,6 @@ export function compareReceipts(a: ReceiptRow, b: ReceiptRow): number {
   return cmp(a.electionId, b.electionId) || cmp(a.receiptCode, b.receiptCode)
 }
 
-function startOfUtcDay(d: Date | string): Date {
-  const x = new Date(d)
-  return new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), x.getUTCDate()))
-}
-
 /**
  * A vote row without anything that records when it was cast: a fresh random id
  * and no createdAt. Used for backups, restores of older archives and the
@@ -72,15 +91,26 @@ export function scrubVote<T extends VoteRow>(v: T): Omit<T, "id" | "createdAt"> 
   return { ...rest, id: randomUUID(), createdAt: null }
 }
 
-/** As scrubVote, for receipts; a superseded receipt keeps only the UTC day. */
+/**
+ * As scrubVote, for receipts. A superseded receipt also loses its date and the
+ * deleted ballot's hash and id (see supersededReceiptFields).
+ */
 export function scrubReceipt<T extends ReceiptRow>(
   r: T,
-): Omit<T, "id" | "createdAt" | "supersededAt"> & { id: string; createdAt: null; supersededAt: Date | null } {
+): Omit<T, "id" | "createdAt" | "supersededAt" | "ballotHash" | "ballotId"> & {
+  id: string
+  createdAt: null
+  supersededAt: Date | null
+  ballotHash: string
+  ballotId: string | null
+} {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { id, createdAt, supersededAt, ...rest } = r
+  const { id, createdAt, supersededAt, ballotHash, ballotId, ...rest } = r
   return {
     ...rest,
-    supersededAt: supersededAt ? startOfUtcDay(supersededAt) : null,
+    ...(supersededAt
+      ? supersededReceiptFields()
+      : { supersededAt: null, ballotHash, ballotId: ballotId ?? null }),
     id: randomUUID(),
     createdAt: null,
   }

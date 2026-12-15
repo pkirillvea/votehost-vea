@@ -7,11 +7,8 @@ import { sendBallotReceipt, sendBallotReplacedNotice, sendFullTurnoutStaffNotice
 import { getElectionStaffRecipients } from "@/lib/electionAccess"
 import { findVoterIdByToken } from "@/lib/voterToken"
 import { recordActivity } from "@/lib/recordActivity"
+import { supersededReceiptFields } from "@/lib/ballotRows"
 import { getClientIp } from "@/lib/clientIp"
-
-function startOfUtcDay(d: Date): Date {
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
-}
 
 function alreadyVotedResponse(canReplace: boolean) {
   if (canReplace) {
@@ -298,20 +295,20 @@ export async function POST(req: Request) {
         const deleted = await tx.vote.deleteMany({ where: { ballotId: resolvedBallotId! } })
         if (deleted.count === 0) throw new Error("CONCURRENT_REPLACEMENT")
         // Supersede (not delete) the old receipt — it must keep verifying publicly
-        // so a third party cannot detect that this ballot was replaced.
+        // so a third party cannot detect that this ballot was replaced. It keeps
+        // no date and no trace of the deleted ballot (lib/ballotRows.ts).
         await tx.ballotReceipt.update({
           where: { id: existingReceiptId! },
-          // The day only: Voter.votedAt is updated in this same transaction.
-          data: { supersededAt: startOfUtcDay(new Date()) },
+          data: supersededReceiptFields(),
         })
         await tx.vote.createMany({ data: voteRecords })
         await tx.ballotReceipt.create({
           data: { electionId: voter.electionId, receiptCode, ballotHash, ballotId },
         })
-        await tx.voter.update({
-          where: { id: voterId },
-          data: { votedAt: new Date() },
-        })
+        // The voter row is deliberately left alone: Voter.votedAt stays the time
+        // of their first ballot. Updating it here would match the time of the
+        // "ballot.replaced" activity entry below, naming who replaced, and would
+        // put the voter in the same transaction (xmin) as the new ballot.
       })
     } catch (err) {
       if (err instanceof Error && err.message === "CONCURRENT_REPLACEMENT") {

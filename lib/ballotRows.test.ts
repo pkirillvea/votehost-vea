@@ -1,6 +1,8 @@
 // Run: npx tsx lib/ballotRows.test.ts
 import assert from "node:assert/strict"
-import { compareVotes, scrubReceipt, scrubVote, storableReceipts, storableVotes } from "./ballotRows"
+import {
+  SUPERSEDED_BALLOT_HASH, SUPERSEDED_MARKER, compareVotes, scrubReceipt, scrubVote, storableReceipts, storableVotes,
+} from "./ballotRows"
 
 let passed = 0
 function test(name: string, fn: () => void) {
@@ -48,18 +50,37 @@ test("legacy votes without a ballotId fall back to the fresh random id, not cast
   assert.ok(ids.every((id) => !id.startsWith("cmx")))
 })
 
-test("receipts sort by receipt code and keep only the day they were superseded", () => {
+test("receipts sort by receipt code; a superseded one keeps no date, hash or ballot id", () => {
   const r = [
     { id: "cmx2", electionId: "e1", receiptCode: "ZZZZ", ballotHash: "h2", ballotId: "b2", createdAt: new Date(), supersededAt: null },
     { id: "cmx1", electionId: "e1", receiptCode: "AAAA", ballotHash: "h1", ballotId: "b1", createdAt: new Date(), supersededAt: new Date(Date.UTC(2026, 4, 2, 14, 37, 12)) },
   ]
   const out = storableReceipts(r)
   assert.deepEqual(out.map((x) => x.receiptCode), ["AAAA", "ZZZZ"])
-  assert.equal(out[0].supersededAt?.toISOString(), "2026-05-02T00:00:00.000Z")
-  assert.equal(out[1].supersededAt, null)
+  assert.deepEqual(
+    { at: out[0].supersededAt?.getTime(), hash: out[0].ballotHash, ballotId: out[0].ballotId },
+    { at: SUPERSEDED_MARKER.getTime(), hash: SUPERSEDED_BALLOT_HASH, ballotId: null },
+  )
+  assert.deepEqual(
+    { at: out[1].supersededAt, hash: out[1].ballotHash, ballotId: out[1].ballotId },
+    { at: null, hash: "h2", ballotId: "b2" },
+  )
   assert.ok(out.every((x) => x.createdAt === null && !x.id.startsWith("cmx")))
-  // Archive JSON has dates as strings.
-  assert.equal(scrubReceipt({ ...r[1], supersededAt: "2026-05-02T23:59:59.000Z" }).supersededAt?.toISOString(), "2026-05-02T00:00:00.000Z")
+  // Archive JSON has dates as strings; any date at all becomes the marker.
+  for (const at of ["2026-05-02T23:59:59.000Z", "2026-05-02T00:00:00.000Z"]) {
+    assert.equal(scrubReceipt({ ...r[1], supersededAt: at }).supersededAt?.getTime(), 0)
+  }
+})
+
+test("superseded receipts from different days can't be told apart", () => {
+  const day = (d: number) => ({
+    electionId: "e1", receiptCode: `C${d}`, ballotHash: `h${d}`, ballotId: `b${d}`,
+    supersededAt: new Date(Date.UTC(2026, 4, d, 10)),
+  })
+  const [a, b] = [scrubReceipt(day(2)), scrubReceipt(day(9))]
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const strip = ({ id, receiptCode, ...rest }: typeof a) => rest
+  assert.deepEqual(strip(a), strip(b))
 })
 
 console.log(`ballotRows: ${passed} passed`)
