@@ -42,19 +42,33 @@ When weighted voting is enabled, each `Vote` row stores the voter's weight at ca
 A voter's "voted" flag and time (`Voter.votedAt`) are written in the same database transaction as their ballot's `Vote` rows and `BallotReceipt`. Anything on the ballot side that records *when*, or *in what order*, a ballot was cast would therefore link each voter to their ballot. VoteHost does not record either:
 
 - `Vote` and `BallotReceipt` store no cast time (`createdAt` is always null) and use random UUID ids (a `cuid()` id embeds a timestamp).
-- A superseded receipt stores only the UTC day it was superseded.
 - The public receipt lookup says whether a receipt exists, not when it was recorded.
 - Exports (audit JSON, BLT, CVR) and backups list ballots and receipts by random keys (ballot id, receipt code), never in insertion order. Restoring an archive made before this protection stores its ballots without cast times or insertion order.
-- When voting closes, the election's ballot rows are rewritten in random order in one transaction (`lib/rewriteBallotRows.ts`). Afterwards the stored order and the rows' Postgres transaction ids (`xmin`) no longer reflect when each ballot was cast.
+- When voting closes, the election's ballot rows are rewritten in random order in one transaction (`lib/rewriteBallotRows.ts`), and both tables are then vacuumed so the deleted row versions don't linger in the table files. Afterwards the stored order and the rows' Postgres transaction ids (`xmin`) no longer reflect when each ballot was cast.
+  - The election is marked `ballotRewritePending` in the same update that closes it, and the rewrite clears the mark. Closing never waits on the rewrite: if it fails, the election closes anyway, the failure is recorded in the activity log, and the election's settings page shows a warning with a **Retry secrecy rewrite** button. The app also retries every pending rewrite when it starts.
+  - If a ballot arrives while the rewrite runs (a request that passed the "voting is open" check just before the close), the rewrite rolls back rather than lose it, and stays pending.
 - At upgrade, `docker-entrypoint.sh` applies the same treatment once to ballots stored by earlier versions.
+
+### Replaced ballots
+
+The activity log records each replacement (`ballot.replaced`) with its time, though not the voter. So that this time can't be used to find the voter or their ballots:
+
+- Replacing a ballot doesn't touch the voter's row: `Voter.votedAt` stays the time of their first ballot, and the voter's row isn't part of the replacement's transaction.
+- A superseded receipt keeps only the fact that it was superseded: `supersededAt` holds the same fixed marker (1970-01-01) on every superseded receipt, never a date, and the replaced ballot's hash and id are cleared. Otherwise the date would single out a receipt when only one replacement happened that day, and the hash of a small ballot can be reversed by hashing every possible ballot, revealing what the voter first chose.
+
+The activity log still shows how many replacements happened and when, which the audit export's `supersededReceiptCount` matches. It never named the voter.
 
 What this does **not** cover:
 
 - **Live database access while voting is open.** Someone who can read the database during voting can watch ballots arrive. This is the server-trust model above.
-- **Storage-level copies.** Deleted row versions remain on disk until vacuumed and overwritten, and in the write-ahead log. Disk snapshots, WAL archives and database server logs taken while voting was open are outside this protection.
+- **The write-ahead log and storage-level copies.** Postgres's write-ahead log (WAL) holds every voting transaction: the voter's update, the ballot's rows and the commit time. The close-time rewrite doesn't remove those records. With the compose file's settings (no WAL archiving, no replicas or replication slots, `wal_keep_size` 0), WAL exists only in the database volume's `pg_wal` directory:
+  - Postgres keeps writing the current 16 MB segment until it is full.
+  - It then recycles older segments by renaming them, so their old contents stay readable until new WAL overwrites them. Up to `min_wal_size` (80 MB) of them is kept.
+  - On a lightly used server that can be weeks of voting history. Running `CHECKPOINT`, even with a segment switch, doesn't erase it: the recycled file still decodes.
+
+  Anyone who can read the database volume, or a disk snapshot or server backup of it, can link voters to ballots for that long. Deleted row versions in the table files, which keep their original transaction ids, are vacuumed right after the close-time rewrite. The bytes may still sit in free space on disk until reused.
 - **Backup archives made before this protection** contain cast times. Replace them with new backups and delete the old ones.
-- **Receipt emails.** The mail server sees each recipient's address next to their receipt code, and the receipt code identifies the ballot through the audit export.
-- **Who replaced a ballot.** The activity log records when a replacement happened, and `Voter.votedAt` moves to the same time, so staff can see which voter replaced their ballot, though not what either ballot contained.
+- **Mail.** The mail server sees each recipient's address next to their receipt code, and the receipt code identifies the ballot through the audit export. It also sees who received a "ballot replaced" notice, and when.
 
 ## Supported versions
 
