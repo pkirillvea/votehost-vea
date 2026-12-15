@@ -44,8 +44,10 @@ A voter's "voted" flag and time (`Voter.votedAt`) are written in the same databa
 - `Vote` and `BallotReceipt` store no cast time (`createdAt` is always null) and use random UUID ids (a `cuid()` id embeds a timestamp).
 - The public receipt lookup says whether a receipt exists, not when it was recorded.
 - Exports (audit JSON, BLT, CVR) and backups list ballots and receipts by random keys (ballot id, receipt code), never in insertion order. Restoring an archive made before this protection stores its ballots without cast times or insertion order.
-- When voting closes, the election's ballot rows are rewritten in random order in one transaction (`lib/rewriteBallotRows.ts`), and both tables are then vacuumed, which removes the deleted row versions from the tables (though not their bytes from the files; see "not covered" below). Afterwards the stored order and the rows' Postgres transaction ids (`xmin`) no longer reflect when each ballot was cast.
-  - The election is marked `ballotRewritePending` in the same update that closes it, and the rewrite clears the mark. Closing never waits on the rewrite: if it fails, the election closes anyway, the failure is recorded in the activity log, and the election's settings page shows a warning with a **Retry secrecy rewrite** button. The app also retries every pending rewrite when it starts.
+- When voting closes, the election's ballot rows are rewritten in random order in one transaction (`lib/rewriteBallotRows.ts`). Then `VACUUM (FULL, ANALYZE)` rewrites `Vote` and `BallotReceipt` into new files, and `VACUUM FULL pg_statistic` does the same for the column statistics, so the old row versions' bytes don't stay behind in free space. Afterwards the stored order and the rows' Postgres transaction ids (`xmin`) no longer reflect when each ballot was cast. The write-ahead log still holds them; see "After each election closes".
+  - `VACUUM FULL` locks each table while it rewrites it, under a second at 50,000 ballot rows (about 0.8 s for `Vote` in testing). Ballots being cast in another election wait for it and then go through. It gives up after 2 seconds of waiting for a lock rather than hold up voting. `pg_statistic` is rewritten only if the database user is a superuser, as it is in the compose setup.
+  - The activity log records each completed rewrite (`election.ballot_rewrite_completed`) with how long the rewrite and each `VACUUM FULL` took.
+  - The election is marked `ballotRewritePending` in the same update that closes it, and is cleared only when the rewrite and the `VACUUM FULL` have both finished. Closing never waits on them: if either fails, the election closes anyway, the failure is recorded in the activity log, and the election's settings page shows a warning with a **Retry secrecy rewrite** button. The app also retries every pending rewrite when it starts.
   - If a ballot arrives while the rewrite runs (a request that passed the "voting is open" check just before the close), the rewrite rolls back rather than lose it, and stays pending.
 - At upgrade, `docker-entrypoint.sh` applies the same treatment once to ballots stored by earlier versions.
 
@@ -63,19 +65,26 @@ What this does **not** cover:
 - **Live database access while voting is open.** Someone who can read the database during voting can watch ballots arrive. This is the server-trust model above.
 - **The write-ahead log and leftover bytes on disk.**
   - **The WAL.** Postgres's write-ahead log holds every voting transaction: the voter's update, the ballot's rows and the commit time. With the compose file's settings (no WAL archiving, no replicas or replication slots, `wal_keep_size` 0), it exists only in the database volume's `pg_wal` directory. Postgres recycles old segments by renaming them, so their contents stay readable until new WAL overwrites them. On a lightly used server that can be weeks. Running `CHECKPOINT`, even with a segment switch, doesn't erase them: the renamed file still decodes.
-  - **The table files.** A plain `VACUUM` leaves the bytes of deleted rows, including their transaction ids, in the table files' free space, and a full-page image in the WAL can copy them again later.
+  - **The table files.** A plain `VACUUM` leaves the bytes of deleted rows, including their transaction ids, in the table files' free space, and a full-page image in the WAL can copy them again later. The close-time `VACUUM FULL` removes them for closed elections; an open election's rows stay as written until it closes.
   - **Column statistics.** `pg_statistic` keeps per-column samples of stored values, such as old `createdAt` values. It never stores two columns of the same row together, so it can't pair a voter with a ballot.
-  - **Cleared at the upgrade.** The deploy runbook (`.github/runbooks/ballot-secrecy-deploy.md`, step c2) clears this once the scrub has run:
+  - **Cleared at the upgrade.** The deploy runbook (`.github/runbooks/ballot-secrecy-deploy.md`, step c2) clears this once the scrub has run, with `scripts/post-election-wal-scrub.sh`:
     - `VACUUM (FULL, ANALYZE)` on `Vote` and `BallotReceipt`, and `VACUUM FULL pg_statistic`, write new files without the old bytes;
     - then at least twice `max_wal_size` of throwaway WAL is written, so every segment that held earlier history is overwritten or deleted.
     - Rehearsed on staging, no voting transaction from before the step decoded from any file in `pg_wal` afterwards, renamed segments included. **Backups taken after this step don't hold pre-deploy history in the WAL.**
   - **Not covered by that step:**
     - the deleted files' disk blocks are freed, not wiped, so a block-level image of the disk may contain them until the filesystem reuses them;
-    - later elections' voting transactions stay in the WAL until it turns over, and the old bytes of their rewritten rows stay in the table files. Running the step again after an election closes clears these too.
+    - later elections' voting transactions stay in the WAL until it turns over. See "After each election closes".
 
   Anyone who can read the database volume, or a disk snapshot or server backup of it, can link voters to ballots from whatever of this remains.
 - **Backups made before this protection** contain cast times, and disk-level backups taken before the step above contain the pre-upgrade WAL. Replace them with new backups and delete the old ones.
 - **Mail.** The mail server sees each recipient's address next to their receipt code, and the receipt code identifies the ballot through the audit export. It also sees who received a "ballot replaced" notice, and when.
+
+### After each election closes
+
+The close-time rewrite can't reach the write-ahead log. Once every election has closed, clear it on the server:
+
+1. From the app directory, run `scripts/post-election-wal-scrub.sh`. It refuses to start while an election is open, due to open within two hours, or has a pending secrecy rewrite. It takes about a minute and a half. It ends with `OK: no voting transaction and no WAL from before <time> remains in pg_wal`, or fails and says why. `--check` only reports what is readable, without changing anything.
+2. Disk-level backups and snapshots taken before that time still hold the history. Delete the snapshots. Automated backups that can't be deleted one by one must be waited out: on DigitalOcean, daily backups are kept 7 days and weekly ones 4 weeks, so the last affected one is gone 7 or 28 days after the time the script printed (it prints both dates). Until then, don't restore from or download one of them.
 
 ## Supported versions
 
