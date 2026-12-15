@@ -1,6 +1,6 @@
 #!/bin/sh
 # Counts voting transactions still readable in a Postgres data directory's pg_wal.
-# Used by .github/runbooks/ballot-secrecy-deploy.md. Read-only: copies pg_wal first.
+# Used by scripts/post-election-wal-scrub.sh. Read-only: copies pg_wal first.
 #
 # Run inside the postgres:16-alpine image (it has pg_waldump), with the database
 # volume mounted read-only at /src:
@@ -9,14 +9,18 @@
 #
 # VOTE and VOTER are the relfilenodes the "Vote" and "Voter" tables had when the
 # transactions were written (SELECT relfilenode FROM pg_class WHERE relname = ...).
+# VOTE may list several, separated by spaces: each VACUUM FULL gives "Vote" a new
+# file, and the close-time rewrite records the old one in the activity log.
 # A voting transaction is one that committed, inserted "Vote" rows and updated a
 # "Voter" row. Each file is decoded as the segment its own page header says it
 # holds, so a recycled (renamed) file is decoded as the old segment it really is.
 # MARKERS (optional) is an extended regex searched for in the raw bytes of each file.
+# AFTER_SEGMENT (optional) is a WAL file name, e.g. the segment a WAL overwrite
+# started in: files holding that segment or an older one are counted as "older".
 : "${VOTE:?set VOTE}" "${VOTER:?set VOTER}"
 W=/tmp/w; D=/tmp/d; mkdir -p $W $D
 cp /src/pg_wal/0000* $W/
-total=0
+total=0; older=0
 printf '%-26s %-26s %9s %8s %8s  %s\n' file holds_segment voting_tx commits markers 'voting tx by commit day'
 for f in $W/0000*; do
   n=$(basename $f)
@@ -30,9 +34,14 @@ for f in $W/0000*; do
   seg=$((addr / 16777216)); real=$(printf '%08X%08X%08X' $tli $((seg / 256)) $((seg % 256)))
   rm -f $D/*; cp $f $D/$real
   pg_waldump -p $D $real 2>/dev/null > /tmp/dump.txt
-  res=$(awk -v vote="/$VOTE " -v voter="/$VOTER " '
+  if [ -n "$AFTER_SEGMENT" ] && [ "$(printf '%s\n%s\n' "$real" "$AFTER_SEGMENT" | sort | tail -1)" = "$AFTER_SEGMENT" ]; then
+    older=$((older + 1))
+  fi
+  res=$(awk -v votes="$VOTE" -v voter="/$VOTER " '
+    BEGIN { nv = split(votes, vote, /[ ,]+/) }
+    function isvote(line,   k) { for (k = 1; k <= nv; k++) if (vote[k] != "" && index(line, "/" vote[k] " ")) return 1; return 0 }
     { if (match($0, /tx: +[0-9]+/)) { t=substr($0, RSTART, RLENGTH); sub(/tx: +/, "", t) } else next }
-    /rmgr: Heap2? / && /desc: (INSERT|MULTI_INSERT)/ && index($0, vote) { ins[t]=1 }
+    /rmgr: Heap2? / && /desc: (INSERT|MULTI_INSERT)/ && isvote($0) { ins[t]=1 }
     /rmgr: Heap / && /desc: (HOT_UPDATE|UPDATE)/ && index($0, voter) { upd[t]=1 }
     /desc: COMMIT/ { d=$0; sub(/.*desc: COMMIT /, "", d); com[t]=substr(d,1,10); nc++ }
     END { n=0; split("", days); for (t in ins) if ((t in upd) && (t in com)) { n++; days[com[t]]++ }
@@ -41,4 +50,5 @@ for f in $W/0000*; do
   total=$((total + vt))
   printf '%-26s %-26s %9s %8s %8s  %s\n' $n $real $vt $cm "$hits" "$days"
 done
+[ -n "$AFTER_SEGMENT" ] && echo "OLDER files holding $AFTER_SEGMENT or earlier: $older"
 echo "TOTAL voting transactions readable in pg_wal: $total"
