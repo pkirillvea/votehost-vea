@@ -9,8 +9,9 @@ interface Props {
 
 /**
  * Shown on a closed election whose close-time ballot-row rewrite failed
- * (Election.ballotRewritePending). Results are unaffected; the risk is that the
- * stored ballot rows still show the order they were cast in.
+ * (Election.ballotRewritePending), or whose VACUUM FULL afterwards failed. Results
+ * are unaffected; the risk is that the stored ballot rows, or the old copies of
+ * them in the table files, still show the order they were cast in.
  */
 export default function BallotRewriteBanner({ electionId }: Props) {
   const router = useRouter()
@@ -45,9 +46,10 @@ export default function BallotRewriteBanner({ electionId }: Props) {
       <div className="flex-1 min-w-0">
         <p className="text-[13.5px]" style={{ color: "var(--vh-ink)" }}>
           <strong>Ballot secrecy rewrite didn&apos;t finish.</strong> When voting closed, the stored ballots should
-          have been rewritten so they no longer show the order they were cast in. That failed, so someone with
-          database access or a backup could match ballots to voters by order. Results and receipts are
-          unaffected. Retry now; it is also retried automatically when the app restarts.
+          have been rewritten, and the old copies cleared from the database files, so they no longer show the
+          order they were cast in. That didn&apos;t complete, so someone with database access or a backup could
+          match ballots to voters by order. Results and receipts are unaffected. Retry now; it is also retried
+          automatically when the app restarts.
         </p>
         {error && <p className="text-[12.5px] mt-1.5" style={{ color: "var(--vh-danger)" }}>{error}</p>}
       </div>

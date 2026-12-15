@@ -32,7 +32,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ ok: true, alreadyDone: true })
   }
 
-  const outcome = await rewriteBallotRowsSafely(id)
+  const outcome = await rewriteBallotRowsSafely(id, { trigger: "manual" })
   if (!outcome.ok) {
     return NextResponse.json(
       // The error itself is in the server log and the activity log.

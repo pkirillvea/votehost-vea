@@ -1,11 +1,16 @@
 // Run: npx tsx lib/rewriteBallotRows.test.ts
-// The rewrite and its failure path, against an in-memory fake of the Prisma
-// client (transactions roll back by restoring a snapshot). No database needed.
+// The rewrite's orchestration and failure paths (pending flag, activity log,
+// VACUUM FULL), against an in-memory fake of the Prisma client: transactions
+// roll back by restoring a snapshot, and the row rewrite itself, which is SQL
+// in production (rewriteRowsInDatabase), is done in memory with the same
+// storable* helpers backups use. No database needed.
 import assert from "node:assert/strict"
+import { storableReceipts, storableVotes } from "./ballotRows"
 import {
   retryPendingBallotRewrites,
   rewriteBallotRowsSafely,
   type RewriteClient,
+  type VacuumReport,
 } from "./rewriteBallotRows"
 
 type Row = { [k: string]: unknown }
@@ -32,26 +37,28 @@ function fake(opts: {
     elections: opts.elections ?? [{ id: "e1", title: "Board 2026", status: "COMPLETED", ballotRewritePending: true }],
   }
   const activity: Activity[] = []
-  const raw: string[] = []
+  let vacuums = 0
   let transactions = 0
 
-  const table = (key: "votes" | "receipts") => ({
-    findMany: async ({ where }: { where: { electionId: string } }) =>
-      state[key].filter((r) => r.electionId === where.electionId).map((r) => ({ ...r })),
-    deleteMany: async ({ where }: { where: { electionId: string } }) => {
-      if (key === "votes" && opts.insertDuringRewrite) {
-        // A ballot that committed after the rewrite read the table.
-        state.votes.push({ id: "late", electionId: "e1", ballotId: "b-late", questionId: "q1", optionId: "o1", rank: null, writeInText: null, weight: 1, createdAt: null })
-      }
-      const before = state[key].length
-      state[key] = state[key].filter((r) => r.electionId !== where.electionId)
-      return { count: before - state[key].length }
-    },
-    createMany: async ({ data }: { data: Row[] }) => {
-      state[key].push(...data)
-      return { count: data.length }
-    },
-  })
+  const rewriteRows = async (_tx: unknown, electionId: string) => {
+    const mine = (r: Row) => r.electionId === electionId
+    const votes = state.votes.filter(mine).map((r) => ({ ...r }))
+    const receipts = state.receipts.filter(mine).map((r) => ({ ...r }))
+    if (votes.length === 0 && receipts.length === 0) return { votes: 0, receipts: 0 }
+    if (opts.insertDuringRewrite) {
+      // A ballot that committed after the rewrite copied the rows.
+      state.votes.push({ id: "late", electionId, ballotId: "b-late", questionId: "q1", optionId: "o1", rank: null, writeInText: null, weight: 1, createdAt: null })
+    }
+    const before = { v: state.votes.length, r: state.receipts.length }
+    state.votes = state.votes.filter((r) => !mine(r))
+    state.receipts = state.receipts.filter((r) => !mine(r))
+    if (before.v - state.votes.length !== votes.length || before.r - state.receipts.length !== receipts.length) {
+      throw new Error("ballot rows changed during the rewrite; rolled back")
+    }
+    state.votes.push(...(storableVotes(votes as never) as Row[]))
+    state.receipts.push(...(storableReceipts(receipts as never) as Row[]))
+    return { votes: votes.length, receipts: receipts.length }
+  }
   const election = {
     update: async ({ where, data }: { where: { id: string }; data: Partial<Election> }) => {
       if (opts.failMarkPending && data.ballotRewritePending === true) throw new Error("db down")
@@ -63,14 +70,14 @@ function fake(opts: {
     findMany: async ({ where }: { where: { ballotRewritePending: boolean; status: { in: string[] } } }) =>
       state.elections.filter((e) => e.ballotRewritePending === where.ballotRewritePending && where.status.in.includes(e.status)),
   }
-  const tx = { vote: table("votes"), ballotReceipt: table("receipts"), election }
+  const tx = { election }
+  const vacuum = async (): Promise<VacuumReport> => {
+    vacuums++
+    if (opts.failVacuum) throw new Error("canceling statement due to lock timeout")
+    return { fileIdsBefore: { Vote: 16475, BallotReceipt: 16484 }, ms: { Vote: 12, BallotReceipt: 3, pg_statistic: 5 }, statisticsVacuumed: true }
+  }
   const client = {
     election,
-    $executeRawUnsafe: async (sql: string) => {
-      raw.push(sql)
-      if (opts.failVacuum) throw new Error("permission denied")
-      return 0
-    },
     $transaction: async <T>(fn: (t: typeof tx) => Promise<T>) => {
       transactions++
       if (opts.failTransaction) throw new Error("Transaction API error: connection lost")
@@ -89,9 +96,9 @@ function fake(opts: {
   return {
     state,
     activity,
-    raw,
+    vacuums: () => vacuums,
     transactions: () => transactions,
-    deps: { client: client as unknown as RewriteClient, record: record as never },
+    deps: { client: client as unknown as RewriteClient, record: record as never, vacuum, rewriteRows },
   }
 }
 
@@ -117,15 +124,43 @@ test("a successful rewrite stores rows sorted and clears the pending flag", asyn
   assert.ok(e1.every((v) => v.createdAt === null && !String(v.id).startsWith("cmx")))
   assert.deepEqual(f.state.receipts.map((r) => r.receiptCode), ["AAAA", "ZZZZ"])
   assert.equal(f.state.votes.find((v) => v.electionId === "other")?.id, "cmx9", "other elections untouched")
-  assert.equal(f.activity.length, 0)
-  assert.deepEqual(f.raw, ['VACUUM "Vote", "BallotReceipt"'], "old row versions are vacuumed")
+  assert.equal(f.vacuums(), 1, "the tables are rewritten into new files")
+  assert.equal(f.activity.length, 1)
+  const done = f.activity[0]
+  assert.equal(done.action, "election.ballot_rewrite_completed")
+  assert.equal(done.electionId, "e1")
+  assert.equal(done.metadata?.trigger, "close")
+  assert.equal(typeof done.metadata?.rewriteMs, "number")
+  assert.deepEqual(done.metadata?.vacuumMs, { Vote: 12, BallotReceipt: 3, pg_statistic: 5 }, "how long it took")
+  assert.deepEqual(done.metadata?.fileIdsBefore, { Vote: 16475, BallotReceipt: 16484 })
 })
 
-test("a failed VACUUM doesn't undo or fail the rewrite", async () => {
+test("an election with no ballots skips VACUUM FULL", async () => {
+  const f = fake({ elections: [{ id: "empty", title: "No votes", status: "COMPLETED", ballotRewritePending: true }] })
+  const out = await rewriteBallotRowsSafely("empty", f.deps)
+  assert.deepEqual(out, { ok: true, votes: 0, receipts: 0 })
+  assert.equal(f.vacuums(), 0)
+  assert.equal(f.state.elections[0].ballotRewritePending, false)
+  assert.equal(f.activity[0].metadata?.vacuumMs, null)
+})
+
+test("a failed VACUUM FULL counts as a failed rewrite: pending, recorded, retried", async () => {
   const f = fake({ failVacuum: true })
   const out = await quiet(() => rewriteBallotRowsSafely("e1", f.deps))
-  assert.deepEqual(out, { ok: true, votes: 2, receipts: 2 })
-  assert.equal(f.state.elections[0].ballotRewritePending, false)
+  assert.equal(out.ok, false)
+  assert.match(!out.ok ? out.error : "", /VACUUM FULL of the ballot tables failed: canceling statement due to lock timeout/)
+  assert.equal(f.state.elections[0].ballotRewritePending, true, "set again after the rewrite had cleared it")
+  assert.deepEqual(f.activity.map((a) => a.action), ["election.ballot_rewrite_failed"])
+  assert.match(String(f.activity[0].metadata?.error), /lock timeout/)
+  assert.deepEqual(f.state.votes.filter((v) => v.electionId === "e1").map((v) => v.ballotId), ["b-a", "b-z"], "the rewrite itself stays")
+
+  const g = fake() // the same election, retried once the lock is free
+  g.state.votes = f.state.votes
+  g.state.receipts = f.state.receipts
+  g.state.elections = f.state.elections
+  const retried = await retryPendingBallotRewrites(g.deps)
+  assert.deepEqual(retried.map((x) => [x.electionId, x.ok]), [["e1", true]])
+  assert.equal(g.state.elections[0].ballotRewritePending, false)
 })
 
 test("a failed rewrite doesn't throw, keeps the flag set and records the failure", async () => {
@@ -140,7 +175,7 @@ test("a failed rewrite doesn't throw, keeps the flag set and records the failure
   assert.equal(f.activity[0].electionId, "e1")
   assert.match(String(f.activity[0].metadata?.error), /connection lost/)
   assert.deepEqual(f.state.votes.map((v) => v.id), ["cmx3", "cmx1", "cmx9"], "rows untouched")
-  assert.deepEqual(f.raw, [], "no VACUUM after a failed rewrite")
+  assert.equal(f.vacuums(), 0, "no VACUUM after a failed rewrite")
 })
 
 test("a ballot written during the rewrite rolls it back instead of being lost", async () => {
@@ -171,7 +206,10 @@ test("startup retry rewrites closed pending elections only, and records success"
   assert.deepEqual(results.map((r) => [r.electionId, r.ok]), [["e1", true]])
   assert.equal(f.state.elections[0].ballotRewritePending, false)
   assert.equal(f.state.elections[1].ballotRewritePending, true, "open elections wait for their close")
-  assert.deepEqual(f.activity.map((a) => [a.action, a.metadata?.trigger]), [["election.ballot_rewrite_retried", "startup"]])
+  assert.deepEqual(f.activity.map((a) => [a.action, a.metadata?.trigger]), [
+    ["election.ballot_rewrite_completed", "startup"],
+    ["election.ballot_rewrite_retried", "startup"],
+  ])
 })
 
 test("startup retry that fails again leaves the election pending", async () => {

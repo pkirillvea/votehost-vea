@@ -39,6 +39,7 @@ export type ActivityAction =
   | "election.finalize"        // admin seals tally hash and completes after write-in review
   | "election.ballot_rewrite_failed"  // close-time ballot-row rewrite failed; rows keep cast order
   | "election.ballot_rewrite_retried" // a pending rewrite succeeded (retry button or app start)
+  | "election.ballot_rewrite_completed" // rewrite and VACUUM FULL done; metadata has timings and old file ids
   | "election.member_add"      // staff account given access to this election
   | "election.member_remove"
   | "election.member_role_change"
