@@ -58,3 +58,30 @@ To send one: branch from `upstream/main`, cherry-pick the fix commit (leave out 
 - **Fix:** the route now handles only `DELETE`, with `csrfCheck`. GET and the other methods get Next's default 405, and the file stays. `deleteImage()` sends `DELETE`. Stored delete URLs keep the same path, so existing elections and settings need no data change. A stored URL on another host is no longer fetched: the browser couldn't delete it anyway.
 - **Upstream version:** the same change, with the access check from §6 left out (upstream doesn't have it).
 - **To verify:** as an organizer, open `/api/upload/image/<filename>` in the browser. It should return 405 and the file should still be served. Replacing or removing an image in the election form, the ballot builder or System Settings still deletes the old file.
+
+## 8. Voters can be linked to their ballots by cast time and order
+
+- **Status:** fixed on branch `vea/ballot-secrecy` (under review). Not sent upstream yet. Draft: `.github/pr-drafts/ballot-secrecy.md`.
+- **Commits:** four, each starting `fix(secrecy):`:
+  - "stop recording when a ballot was cast";
+  - "never list ballots in the order they were cast";
+  - "rewrite an election's ballot rows when voting closes";
+  - "scrub cast times and insertion order from existing data".
+
+  They don't cherry-pick cleanly: `app/api/elections/[id]/route.ts`, the backup files and `docker-entrypoint.sh` differ from upstream, so the hunks need re-applying by hand (see the draft).
+- **Bug:** a voter's "voted" update and their ballot's inserts happen in one transaction. The ballot side kept the time and order, which link each voter to their ballot:
+  - `Vote.createdAt` and `BallotReceipt.createdAt` match `Voter.votedAt` to the millisecond;
+  - `cuid()` ids embed the same time;
+  - the audit JSON, BLT export and backups list ballots in insertion (casting) order;
+  - each ballot's rows share a Postgres transaction id (`xmin`) with the voter's update;
+  - the public receipt lookup returns the receipt's exact creation time.
+
+  Anyone with a backup, database access, or a receipt code plus the voter list could link voters to ballots.
+- **Fix:**
+  - no cast times and random ids on ballot rows;
+  - random-key order in exports, backups and restores;
+  - a rewrite of the election's ballot rows when voting closes;
+  - a one-time scrub of existing data in the entrypoint;
+  - `SECURITY.md` describes what is and isn't covered.
+- **To verify:** see "How to verify" in the draft.
+
