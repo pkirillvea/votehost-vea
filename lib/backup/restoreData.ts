@@ -1,4 +1,5 @@
 import { db } from "@/lib/db"
+import { storableReceipts, storableVotes } from "@/lib/ballotRows"
 import { BRAND_NAME } from "@/lib/branding"
 import { CURRENT_SCHEMA_VERSION, SUPPORTED_SCHEMA_VERSIONS, type BackupCounts, type BackupType } from "./format"
 import type { BackupData } from "./dumpData"
@@ -76,12 +77,14 @@ export async function restoreDatabase(
     if (data.voters.length > 0) {
       await tx.voter.createMany({ data: data.voters })
     }
+    // Archives made before the ballot-secrecy fix carry cast times, time-ordered
+    // ids and insertion order; store them without (lib/ballotRows.ts).
     if (data.votes.length > 0) {
-      await tx.vote.createMany({ data: data.votes })
+      await tx.vote.createMany({ data: storableVotes(data.votes) })
     }
     // BallotReceipt FKs Election only — insert after elections.
     if (data.ballotReceipts && data.ballotReceipts.length > 0) {
-      await tx.ballotReceipt.createMany({ data: data.ballotReceipts })
+      await tx.ballotReceipt.createMany({ data: storableReceipts(data.ballotReceipts) })
     }
     // WriteInMerge FKs both Election and Question — insert after both.
     if (data.writeInMerges && data.writeInMerges.length > 0) {

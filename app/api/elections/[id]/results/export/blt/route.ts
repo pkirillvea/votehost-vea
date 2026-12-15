@@ -18,6 +18,7 @@ export const runtime = "nodejs"
  * Requires VIEWER role and COMPLETED election.
  */
 
+import { compareVotes } from "@/lib/ballotRows"
 import { PassThrough } from "node:stream"
 import { db } from "@/lib/db"
 import { getResultsForElection } from "@/lib/results"
@@ -54,7 +55,8 @@ function buildBlt(
   options.forEach((o, i) => candIndex.set(o.optionId, i + 1))
 
   // Map votes to the same candidateId shape as lib/results.ts:116-123
-  const voteInputs = qVotes.map((v) => {
+  // Ballot lines in ballotId order (random), never the order they were cast.
+  const voteInputs = [...qVotes].sort(compareVotes).map((v) => {
     let candidateId: string | null = v.optionId
     if (v.optionId === null && v.writeInText) {
       const normalized = mergeMap.get(v.writeInText) ?? v.writeInText

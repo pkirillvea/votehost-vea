@@ -40,7 +40,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     }),
     db.vote.findMany({
       where: { electionId: id },
-      orderBy: [{ questionId: "asc" }],
+      // Random keys only (ballotId is a UUID): never the order ballots were cast.
+      orderBy: [{ questionId: "asc" }, { ballotId: "asc" }, { rank: "asc" }, { id: "asc" }],
     }),
     // Current receipts only — superseded receipts reference deleted ballots and would
     // break the receipts↔ballots audit invariant. Their count is reported in aggregate
@@ -49,7 +50,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     db.ballotReceipt.findMany({
       where: { electionId: id, supersededAt: null },
       select: { receiptCode: true, ballotHash: true },
-      orderBy: { createdAt: "asc" },
+      orderBy: { receiptCode: "asc" },
     }),
     db.voter.aggregate({ where: { electionId: id }, _count: { id: true } }),
     getResultsForElection(id),

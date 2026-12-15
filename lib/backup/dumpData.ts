@@ -1,4 +1,5 @@
 import { db } from "@/lib/db"
+import { storableReceipts, storableVotes } from "@/lib/ballotRows"
 import type { BackupCounts, BackupType } from "./format"
 import type {
   AdminUser,
@@ -43,7 +44,14 @@ export async function dumpDatabase(
       db.electionMember.findMany(),
     ])
 
-  const data: BackupData = { elections, questions, options, voters, votes, ballotReceipts, writeInMerges, electionMembers }
+  // Ballot rows go out with no time and in random-key order, never insertion
+  // order: Voter.votedAt is in the same archive (lib/ballotRows.ts).
+  const data: BackupData = {
+    elections, questions, options, voters,
+    votes: storableVotes(votes),
+    ballotReceipts: storableReceipts(ballotReceipts),
+    writeInMerges, electionMembers,
+  }
   const counts: BackupCounts = {
     elections: elections.length,
     questions: questions.length,
