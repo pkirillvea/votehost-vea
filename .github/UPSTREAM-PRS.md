@@ -92,3 +92,8 @@ To send one: branch from `upstream/main`, cherry-pick the fix commit (leave out 
   - `SECURITY.md` describes what is and isn't covered.
 - **To verify:** see "How to verify" in the draft.
 
+## 9. `verify.mjs` reports a count mismatch for blank ballots
+
+- **Status:** noted only, not fixed yet. To be fixed after the ballot-secrecy production deploy (2026-12-16).
+- **Bug:** a ballot submitted with every question left blank (possible when all questions are optional, such as a single optional comment question) stores a `BallotReceipt` but no `Vote` rows. `verify.mjs` counts ballots as the distinct `ballotId`s in the audit export's `votes` (`const uniqueBallots = groups.size`, line 386 on upstream `main`) and compares that with the number of receipts, so it prints `Counts match: NO ✗` for an election whose data is correct. Found on production during the deploy's verification: an election with one optional comment question and one blank ballot showed 0 ballots against 1 receipt, while its hash matched.
+- **Fix (to do):** compare against something that counts blank ballots too, for example the receipts' `ballotId`s where present, or report blank ballots separately (receipts minus ballots with votes) rather than as a mismatch. Upstream has the same code.
