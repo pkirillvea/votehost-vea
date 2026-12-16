@@ -21,11 +21,11 @@ Rehearsed on staging on 2026-12-15:
 
 - **Review is done.** `vea/main` is pushed to `origin` (`git push origin vea/main`). That push is the only way the droplet gets the code.
 - **Pick a quiet time.** The app is down for about a minute while the new container starts. Voters with an election open at that moment get an error and can retry. Starting the deploy while an election is open is fine: its ballot rows are scrubbed too.
-- **Set up the shell.** Fill in `PROD`. If your SSH user needs `sudo` for Docker on the droplet, write `sudo docker` instead of `docker` inside `rsh`, `prod_psql` and `prod_db_cmd` below.
+- **Set up the shell.** `PROD` is the droplet's SSH login. If your SSH user needs `sudo` for Docker on the droplet, write `sudo docker` instead of `docker` inside `rsh`, `prod_psql` and `prod_db_cmd` below.
 
 ```sh
 cd ~/dev/vea-votehost && git checkout vea/main && git pull --ff-only origin vea/main
-export PROD='<ssh destination of the droplet, e.g. user@droplet-address>'
+export PROD='root@64.225.50.11'
 export APP_DIR=/opt/votehost
 export TS=$(date -u +%Y%m%dT%H%MZ)
 export B="$HOME/vea-backups/prod-predeploy-$TS"     # encrypted backup: deleted in step (d)
