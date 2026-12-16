@@ -201,7 +201,7 @@ export type RewriteOutcome =
  */
 export async function rewriteBallotRowsSafely(
   electionId: string,
-  deps: RewriteImpl & { record?: Record; trigger?: "close" | "manual" | "startup" } = {},
+  deps: RewriteImpl & { record?: Record; trigger?: "close" | "manual" | "startup" | "restore" } = {},
 ): Promise<RewriteOutcome> {
   const client = deps.client ?? db
   const record = deps.record ?? recordActivity

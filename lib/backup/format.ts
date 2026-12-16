@@ -32,6 +32,9 @@ export type BackupCounts = {
   // Added in schema v5:
   electionMembers?: number
   electionMembersSkipped?: number // elections-only restore: member's account not on this server
+  // Closed elections whose ballot rows were rewritten after the restore (secrecy), and failures.
+  ballotRewrites?: number
+  ballotRewritesFailed?: number
 }
 
 export type BackupHeader = {

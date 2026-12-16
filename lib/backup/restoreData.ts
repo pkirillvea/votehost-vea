@@ -3,6 +3,8 @@ import { storableReceipts, storableVotes } from "@/lib/ballotRows"
 import { BRAND_NAME } from "@/lib/branding"
 import { CURRENT_SCHEMA_VERSION, SUPPORTED_SCHEMA_VERSIONS, type BackupCounts, type BackupType } from "./format"
 import type { BackupData } from "./dumpData"
+import { rewriteBallotRowsSafely } from "@/lib/rewriteBallotRows"
+import { electionsToRewriteAfterRestore } from "./restoreRewrite"
 
 export async function restoreDatabase(
   type: BackupType,
@@ -31,12 +33,17 @@ export async function restoreDatabase(
     (q as { type?: string }).type === "WRITE_IN" ? { ...q, type: "COMMENT" as const } : q
   )
 
+  // Ballot secrecy: closed elections with ballots get the close-time rewrite
+  // after the restore commits (see restoreRewrite.ts).
+  const rewriteAfter = electionsToRewriteAfterRestore(data)
+
   // Schema v1–v3 archives predate the per-election brand logo override.
   // Default the fields explicitly so the election falls back to the system logo.
   const elections = data.elections.map((e) => ({
     ...e,
     brandLogoUrl: e.brandLogoUrl ?? null,
     brandLogoDeleteUrl: e.brandLogoDeleteUrl ?? null,
+    ...(rewriteAfter.includes(e.id) ? { ballotRewritePending: true } : {}),
   }))
 
   // Schema v1–v4 archives predate per-election access: mark ORGANIZER/VIEWER accounts
@@ -120,6 +127,12 @@ export async function restoreDatabase(
     }
   })
 
+  let ballotRewritesFailed = 0
+  for (const id of rewriteAfter) {
+    const outcome = await rewriteBallotRowsSafely(id, { trigger: "restore" })
+    if (!outcome.ok) ballotRewritesFailed++
+  }
+
   const counts: BackupCounts = {
     elections: data.elections.length,
     questions: data.questions.length,
@@ -130,6 +143,8 @@ export async function restoreDatabase(
     writeInMerges: data.writeInMerges?.length ?? 0,
     electionMembers: (data.electionMembers?.length ?? 0) - membersSkipped,
     electionMembersSkipped: membersSkipped,
+    ballotRewrites: rewriteAfter.length,
+    ballotRewritesFailed,
   }
 
   if (type === "full") {

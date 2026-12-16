@@ -91,6 +91,7 @@ To send one: branch from `upstream/main`, cherry-pick the fix commit (leave out 
   - a one-time scrub of existing data in the entrypoint;
   - `SECURITY.md` describes what is and isn't covered.
 - **To verify:** see "How to verify" in the draft.
+- **Gap found later (2026-12-16, by the convention-mode e2e run):** a backup restore inserts the whole archive in one transaction, so every restored voter and ballot row shares one `xmin`, and section 5 of `ballot-secrecy-checks.sql` fails after any restore. It isn't a per-voter link (every row shares it, and ballots are inserted in random-key order), but it defeats the check. Fix: commit "fix(secrecy): rewrite ballot rows after a backup restore" marks closed elections with ballots as pending and runs the close-time rewrite right after the restore. On `vea/restore-rewrite` (from `vea/main`); added to the draft.
 
 ## 9. `verify.mjs` reports a count mismatch for blank ballots
 
