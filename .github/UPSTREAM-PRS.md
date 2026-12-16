@@ -61,7 +61,7 @@ To send one: branch from `upstream/main`, cherry-pick the fix commit (leave out 
 
 ## 8. Voters can be linked to their ballots by cast time and order
 
-- **Status:** fixed on `vea/main` (merged from `vea/ballot-secrecy`, 2026-12-15); not yet deployed to production, see `.github/runbooks/ballot-secrecy-deploy.md`. Not sent upstream yet. Draft: `.github/pr-drafts/ballot-secrecy.md`.
+- **Status:** fixed on `vea/main` (merged from `vea/ballot-secrecy`, 2026-12-15); deployed to production 2026-12-16 (see `.github/runbooks/ballot-secrecy-deploy.md`; WAL cleared at 18:19 UTC). Not sent upstream yet. Draft: `.github/pr-drafts/ballot-secrecy.md`.
 - **Commits:** six starting `fix(secrecy):` and one `docs(security):`:
   - "stop recording when a ballot was cast";
   - "never list ballots in the order they were cast";

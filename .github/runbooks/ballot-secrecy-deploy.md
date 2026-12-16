@@ -245,13 +245,13 @@ rsh "find /var/backups/votehost -maxdepth 1 -type f ! -newermt '$WAL_DONE' -prin
 rsh "ls -l --time-style=full-iso /var/backups/votehost/"
 ```
 
-**Check the first dump written after `$WAL_DONE`** (the next 03:00 run). Restore it into a throwaway local container, as in step (a), and run the checks on it. Use `pg_restore` for a custom-format dump; for a plain or gzipped SQL dump, pipe it (through `gunzip`) to `psql` instead:
+**Check the first dump written after `$WAL_DONE`** (the next 03:00 run). Restore it into a throwaway local container, as in step (a), and run the checks on it. The cron job writes plain SQL (`votehost-YYYYMMDD.sql`), so it's piped to `psql`; for a custom-format dump use `pg_restore -U votehost -d votehost --no-owner` instead:
 
 ```sh
 D=$(rsh "find /var/backups/votehost -maxdepth 1 -type f -newermt '$WAL_DONE' -printf '%T@ %p\n' | sort -n | head -1 | cut -d' ' -f2"); echo "$D"
 docker run -d --rm --name vh-dumpcheck -e POSTGRES_PASSWORD=x -e POSTGRES_USER=votehost -e POSTGRES_DB=votehost postgres:16-alpine
 until docker exec vh-dumpcheck pg_isready -U votehost -q; do sleep 1; done; sleep 2
-rsh "cat '$D'" | docker exec -i vh-dumpcheck pg_restore -U votehost -d votehost --no-owner
+rsh "cat '$D'" | docker exec -i vh-dumpcheck psql -X -q -v ON_ERROR_STOP=1 -U votehost -d votehost > /dev/null
 docker exec -i vh-dumpcheck psql -X -At -U votehost -d votehost < .github/runbooks/ballot-secrecy-checks.sql | sed -n '/== 2\./,/== 5\./p'
 docker stop vh-dumpcheck
 ```
