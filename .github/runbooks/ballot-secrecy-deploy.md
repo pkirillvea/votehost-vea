@@ -20,6 +20,7 @@ Rehearsed on staging on 2026-12-15:
 ## 0. Before you start
 
 - **Review is done.** `vea/main` is pushed to `origin` (`git push origin vea/main`). That push is the only way the droplet gets the code.
+- **Keep clear of the nightly dump.** Root's crontab on the droplet runs a `pg_dump` of `votehost` at 03:00 (droplet time) into `/var/backups/votehost`, keeping 14 days. Don't run steps (b) to (c2) across 03:00: finish c2 well before it, or start after it.
 - **Pick a quiet time.** The app is down for about a minute while the new container starts. Voters with an election open at that moment get an error and can retry. Starting the deploy while an election is open is fine: its ballot rows are scrubbed too.
 - **Set up the shell.** `PROD` is the droplet's SSH login. If your SSH user needs `sudo` for Docker on the droplet, write `sudo docker` instead of `docker` inside `rsh`, `prod_psql` and `prod_db_cmd` below.
 
@@ -39,7 +40,7 @@ prod_psql() { rsh "docker compose exec -T db sh -c 'psql -X -At -U \"\$POSTGRES_
 
 Later steps use `$TS`, `$B`, `$L` and, from step (b), `$DEPLOY_START`, so use one shell throughout. If you lose it, run the block above again with `TS` set to the original value (the suffix of `$L`). Then recover `DEPLOY_START` with `rsh "docker inspect -f '{{.State.StartedAt}}' \$(docker compose ps -q app)"`, and after step (c2) `WAL_DONE=$(head -1 "$L/wal-done.txt")`.
 
-**State before the deploy (read-only).** The droplet's checkout should be clean, on `vea/main`, at the commit it runs, `a50d3ba` at the time of writing:
+**State before the deploy (read-only).** The droplet's checkout should be clean, on `vea/main`, at the commit it runs (`d8902f2` on 2026-12-16), with no uncommitted changes:
 
 ```sh
 rsh "git status --short; git rev-parse --abbrev-ref HEAD; git log -1 --format='%h %s'" | tee "$L/git-before.txt"
@@ -234,6 +235,29 @@ Ask each admin listed to delete those files and any copies.
 rsh "sudo find / -xdev -type f \( -name '*.vhbak' -o -name '*.dump' -o -name '*.sql' -o -name '*.sql.gz' -o -name '*.tar.gz' \) -not -path '*/node_modules/*' -not -path '/proc/*' -not -path '/var/lib/docker/overlay2/*' 2>/dev/null"
 ```
 
+**3a. The nightly dumps in `/var/backups/votehost`.** Root's crontab writes one at 03:00 and keeps 14 days. Every dump written before `$WAL_DONE` holds cast times (if from before the deploy) and must go. List them first, then delete exactly that list:
+
+```sh
+rsh "crontab -l | grep -n pg_dump; date; ls -l --time-style=full-iso /var/backups/votehost/"
+rsh "find /var/backups/votehost -maxdepth 1 -type f ! -newermt '$WAL_DONE' -printf '%TY-%Tm-%Td %TH:%TM  %s  %p\n' | sort" | tee "$L/cron-dumps-to-delete.txt"
+# after reviewing the list:
+rsh "find /var/backups/votehost -maxdepth 1 -type f ! -newermt '$WAL_DONE' -print -delete"
+rsh "ls -l --time-style=full-iso /var/backups/votehost/"
+```
+
+**Check the first dump written after `$WAL_DONE`** (the next 03:00 run). Restore it into a throwaway local container, as in step (a), and run the checks on it. Use `pg_restore` for a custom-format dump; for a plain or gzipped SQL dump, pipe it (through `gunzip`) to `psql` instead:
+
+```sh
+D=$(rsh "find /var/backups/votehost -maxdepth 1 -type f -newermt '$WAL_DONE' -printf '%T@ %p\n' | sort -n | head -1 | cut -d' ' -f2"); echo "$D"
+docker run -d --rm --name vh-dumpcheck -e POSTGRES_PASSWORD=x -e POSTGRES_USER=votehost -e POSTGRES_DB=votehost postgres:16-alpine
+until docker exec vh-dumpcheck pg_isready -U votehost -q; do sleep 1; done; sleep 2
+rsh "cat '$D'" | docker exec -i vh-dumpcheck pg_restore -U votehost -d votehost --no-owner
+docker exec -i vh-dumpcheck psql -X -At -U votehost -d votehost < .github/runbooks/ballot-secrecy-checks.sql | sed -n '/== 2\./,/== 5\./p'
+docker stop vh-dumpcheck
+```
+
+Sections 2 to 4 must pass as in step (c): no cast times, UUID ids, superseded receipts reduced to the marker. (Sections 5 and 6 say nothing about a restored copy: every restored row shares one transaction id.)
+
 **4. Any other copies of the database you know of:** other hosts, off-site storage, laptops.
 
 **5. DigitalOcean snapshots.** Delete every droplet or volume snapshot taken before `$WAL_DONE`. List them with `doctl compute snapshot list --resource droplet` and `doctl compute snapshot list --resource volume`, or on the control panel's **Backups & Snapshots → Snapshots** tab. Delete each one from its **… → Delete** menu or with `doctl compute snapshot delete <id>`.
@@ -259,7 +283,7 @@ rsh "docker rmi votehost-rollback:pre-secrecy-$TS"
 
 **Still present after this step** (see `SECURITY.md`, "not covered"):
 - **Freed disk blocks.** The WAL segments and table files that step c2 deleted are freed by the filesystem, not wiped. Their blocks keep the old bytes until the filesystem reuses them, and a block-level disk image could include them.
-- **Later elections.** Their voting transactions are in the WAL until it turns over, and the close-time rewrite leaves their old row bytes in the table files. Step c2 can be run again after any election closes to clear these too.
+- **Later elections.** Their voting transactions are in the WAL until it turns over. Run `scripts/post-election-wal-scrub.sh` after each election closes (`SECURITY.md`, "After each election closes").
 
 ## e. Rollback
 
