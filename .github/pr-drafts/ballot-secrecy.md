@@ -2,7 +2,7 @@
 
 - **Target:** `Cableboy1515/VoteHost:main`
 - **Branch on the fork:** `upstream-fix/ballot-secrecy`, cut from `upstream/main`.
-- **Commits to bring over:** the `fix(secrecy)` and `docs(security)` commits on `vea/ballot-secrecy` (see `.github/UPSTREAM-PRS.md`, item 8), plus the later ones on `vea/main`: the close-time `VACUUM FULL` (`fix(secrecy)`) and `scripts/post-election-wal-scrub.sh` with `scripts/wal-voting-tx-scan.sh` (`feat(secrecy)`). Leave out VEA-only files (`.github/*`).
+- **Commits to bring over:** the `fix(secrecy)` and `docs(security)` commits on `vea/ballot-secrecy` (see `.github/UPSTREAM-PRS.md`, item 8), plus the later ones on `vea/main`: the close-time `VACUUM FULL` (`fix(secrecy)`), the rewrite after a restore (`fix(secrecy)`, from `vea/restore-rewrite`; `lib/backup/restoreRewrite.ts` and its test carry over as they are, the `restoreData.ts` hunks by hand) and `scripts/post-election-wal-scrub.sh` with `scripts/wal-voting-tx-scan.sh` (`feat(secrecy)`). Leave out VEA-only files (`.github/*`).
 - **The script is generic enough for upstream.** It uses only upstream's compose service `db`, the `POSTGRES_USER`/`POSTGRES_DB` variables, the `ActivityLog` entries this PR adds and Docker, and its output names no hosting provider. `SECURITY.md`'s "After each election closes" names DigitalOcean's backup retention as an example; keep or generalise it.
 - **Cherry-picking:** the commits won't apply as-is. `app/api/elections/[id]/route.ts`, the backup files and `docker-entrypoint.sh` differ between `vea/main` and upstream (permissions, backup format, the `AdminUser.global` migration). The secrecy hunks are small and self-contained; re-apply them by hand on the upstream versions.
 - **Before opening:** run `npm test` and the checks under "How to verify" on the upstream branch.
@@ -46,7 +46,8 @@ The published audit JSON contains none of the timestamps, but its ordering does 
   - If the delete counts differ from what was read (a ballot committed during the rewrite), it rolls back instead of losing that ballot.
   - Afterwards it runs `VACUUM (FULL, ANALYZE)` on `"Vote"` and `"BallotReceipt"`, then `VACUUM FULL pg_statistic` if the database user is a superuser (it is in the compose setup). The deleted row versions keep their original `xmin`, and a plain `VACUUM` frees their slots but leaves their bytes, cast time and old id included, in the pages; in a test, all 5,000 old ids were still in the `Vote` file after one. `VACUUM FULL` writes new files without them, and `pg_statistic` drops its samples of old values.
   - `VACUUM FULL` takes an exclusive lock on each table. It runs on its own connection with `lock_timeout` 2 s, so it never queues for long behind a reader and in turn holds up voting. If it fails or times out, the election stays `ballotRewritePending` with the warning and retry button, as for a failed rewrite.
-  - A completed rewrite is recorded as `election.ballot_rewrite_completed`, with the trigger (close, manual retry, startup), the row counts, the time the rewrite and each `VACUUM FULL` took, and the tables' file ids before the `VACUUM FULL` (the WAL names rows by file id; the script below uses them).
+  - A restore inserts the whole archive in one transaction, which would give every restored voter and ballot row the same `xmin`. Closed elections with ballot rows in the archive (receipts alone count: blank ballots) are restored with `ballotRewritePending` set and rewritten right after the restore commits, with the same fallback (warning, retry button, startup retry) if that fails. The restore result reports `ballotRewrites` and `ballotRewritesFailed`. Draft and active elections are rewritten when they close.
+  - A completed rewrite is recorded as `election.ballot_rewrite_completed`, with the trigger (close, manual retry, startup, restore), the row counts, the time the rewrite and each `VACUUM FULL` took, and the tables' file ids before the `VACUUM FULL` (the WAL names rows by file id; the script below uses them).
 - `docker-entrypoint.sh` (pre-push, once per install while `Vote.createdAt` is still `NOT NULL`) applies the same treatment to existing data:
   - makes `createdAt` nullable and clears it;
   - replaces ids with `gen_random_uuid()`;
@@ -96,9 +97,13 @@ With a reader holding a lock on `"Vote"` for 8 s, the close returned in 2.3 s wi
    - the tally hash is unchanged, and `verify.mjs` still passes on a fresh audit export;
    - old receipt codes still verify.
 4. Cast new votes in an active election: they have no `createdAt` and UUID ids. Close it: the election's rows now share one `xmin` and are stored in ballot-id order.
-5. Restore an older backup: its ballot rows come back without `createdAt`, with new ids, sorted.
+5. Restore an older backup: its ballot rows come back without `createdAt`, with new ids, sorted. For each closed election with ballots, the activity log has `election.ballot_rewrite_completed` with trigger `restore`, and no voter shares an `xmin` with a ballot row of its election:
+   ```sql
+   SELECT count(*) FROM "Voter" v JOIN "Vote" b ON b."electionId" = v."electionId" AND b.xmin = v.xmin;
+   ```
+   returns 0 (the same for `"BallotReceipt"`).
 6. Replace a ballot: the voter's `votedAt` doesn't change, and the old receipt has `supersededAt = 1970-01-01`, `ballotHash = 'superseded'` and no `ballotId`, while still verifying.
 7. Make the rewrite fail (in a test database, e.g. a `BEFORE DELETE` trigger on `"Vote"` that raises) and close an election: it closes, `ballotRewritePending` stays true, the activity log has `election.ballot_rewrite_failed`, and the settings page shows the warning. The button returns 500 while the failure persists; drop the trigger and it succeeds and the warning goes. Restarting the app with an election still pending retries it.
 8. Close an election with ballots: the activity log has `election.ballot_rewrite_completed` with timings, and `pg_relation_filenode('"Vote"')` has changed. Hold `BEGIN; LOCK "Vote" IN ACCESS SHARE MODE;` in another session and close another election: it stays pending with the warning; release it and retry.
 9. With no election open, run `scripts/post-election-wal-scrub.sh --check` (it reports voting transactions readable in `pg_wal`), then `scripts/post-election-wal-scrub.sh`: it ends with `OK` and 0 for both counts.
-10. `npm test` includes `lib/ballotRows.test.ts` and `lib/rewriteBallotRows.test.ts` (the failure path, against an in-memory client).
+10. `npm test` includes `lib/ballotRows.test.ts`, `lib/rewriteBallotRows.test.ts` (the failure path, against an in-memory client) and `lib/backup/restoreRewrite.test.ts` (which restored elections are rewritten, and that it happens after the restore transaction).
