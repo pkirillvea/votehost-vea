@@ -691,8 +691,16 @@ for (const q of audit.questions) {
 }
 
 // ── 3. Verify ballot receipts ───────────────────────────────────────────────
+// Each ballot in votes must match its own receipt (same hash), and each
+// receipt its own ballot: matching is one-to-one, so two identical ballots need
+// two receipts. The one exception is a blank ballot (every question left
+// blank): it has a receipt but no vote rows. Its receipt carries the hash of an
+// empty ballot, sha256("[]"), which no ballot with votes can have, so only a
+// receipt for a genuinely blank ballot is counted as blank. A receipt with any
+// other hash and no matching ballot means ballot rows are missing.
+const BLANK_BALLOT_HASH = sha256([])
 const groups = Map.groupBy(audit.votes, v => v.ballotId)
-let receiptMismatches = 0
+const ballotsByHash = new Map()
 for (const [ballotId, ballotVotes] of groups) {
   const ballotCanonical = sortVotes(ballotVotes).map(v => ({
     questionId:  v.questionId,
@@ -703,18 +711,39 @@ for (const [ballotId, ballotVotes] of groups) {
     ...(v.weight && v.weight > 1 ? { weight: v.weight } : {}),
   }))
   const ballotHash = sha256(ballotCanonical)
-  if (!audit.ballotReceipts.some(r => r.ballotHash === ballotHash)) {
-    console.error(`  No receipt found for ballotId ${ballotId}`)
-    receiptMismatches++
+  if (!ballotsByHash.has(ballotHash)) ballotsByHash.set(ballotHash, [])
+  ballotsByHash.get(ballotHash).push(ballotId)
+}
+const receiptsByHash = new Map()
+for (const r of audit.ballotReceipts) receiptsByHash.set(r.ballotHash, (receiptsByHash.get(r.ballotHash) ?? 0) + 1)
+
+let ballotsWithoutReceipt = 0
+let receiptsWithoutBallot = 0
+for (const [hash, ballotIds] of ballotsByHash) {
+  const receipts = receiptsByHash.get(hash) ?? 0
+  if (ballotIds.length > receipts) {
+    for (const id of ballotIds.slice(receipts)) console.error(`  No receipt found for ballotId ${id}`)
+    ballotsWithoutReceipt += ballotIds.length - receipts
   }
 }
-const uniqueBallots = groups.size
+for (const [hash, receipts] of receiptsByHash) {
+  if (hash === BLANK_BALLOT_HASH) continue
+  const ballots = ballotsByHash.get(hash)?.length ?? 0
+  if (receipts > ballots) {
+    console.error(`  ${receipts - ballots} receipt(s) with ballot hash ${hash} have no ballot in votes`)
+    receiptsWithoutBallot += receipts - ballots
+  }
+}
+const ballotsInVotes = groups.size
+const blankBallots = receiptsByHash.get(BLANK_BALLOT_HASH) ?? 0
 const receiptCount = audit.ballotReceipts.length
 console.log(`\nBallot receipt check:`)
-console.log(`  Unique ballots in votes: ${uniqueBallots}`)
+console.log(`  Ballots in votes:        ${ballotsInVotes}`)
+console.log(`  Blank ballots:           ${blankBallots}  (receipts for a ballot with every question left blank; no vote rows)`)
 console.log(`  Receipts in ledger:      ${receiptCount}`)
-console.log(`  Counts match:            ${uniqueBallots === receiptCount ? "YES ✓" : "NO ✗"}`)
-console.log(`  All ballots have a receipt: ${receiptMismatches === 0 ? "YES ✓" : `NO ✗ — ${receiptMismatches} missing`}`)
+console.log(`  Counts match:            ${ballotsInVotes + blankBallots === receiptCount ? "YES ✓" : "NO ✗"}  (ballots in votes + blank ballots = receipts)`)
+console.log(`  All ballots have a receipt: ${ballotsWithoutReceipt === 0 ? "YES ✓" : `NO ✗ — ${ballotsWithoutReceipt} missing`}`)
+console.log(`  All receipts have a ballot: ${receiptsWithoutBallot === 0 ? "YES ✓" : `NO ✗ — ${receiptsWithoutBallot} missing`}`)
 ```
 
 > **Node.js version note:** `Map.groupBy` requires Node.js 21+. On older versions, replace it with:
