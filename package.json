@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "npx tsx lib/similarity.test.ts && npx tsx lib/verification.test.ts && npx tsx lib/emailVerify.test.ts && npx tsx lib/electionAccessRules.test.ts && npx tsx lib/electionAccessCoverage.test.ts && npx tsx lib/ballotRows.test.ts && npx tsx lib/rewriteBallotRows.test.ts && npx tsx lib/backup/restoreRewrite.test.ts && npx tsx lib/verifyScript.test.ts",
+    "test": "npx tsx lib/similarity.test.ts && npx tsx lib/verification.test.ts && npx tsx lib/emailVerify.test.ts && npx tsx lib/electionAccessRules.test.ts && npx tsx lib/electionAccessCoverage.test.ts && npx tsx lib/ballotRows.test.ts && npx tsx lib/rewriteBallotRows.test.ts && npx tsx lib/backup/restoreRewrite.test.ts && npx tsx lib/verifyScript.test.ts && npx tsx lib/auditExportReceipts.test.ts",
     "test:access": "npx tsx lib/electionAccessCoverage.test.ts && npx tsx lib/ballotRows.test.ts && npx tsx lib/rewriteBallotRows.test.ts && npx tsx lib/backup/restoreRewrite.test.ts"
   },
   "dependencies": {

@@ -45,12 +45,14 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     }),
     // Current receipts only — superseded receipts reference deleted ballots and would
     // break the receipts↔ballots audit invariant. Their count is reported in aggregate
-    // below; listing their codes would let a published export reveal which voters
-    // re-voted (see SECURITY.md "deniable replacement").
+    // below (see SECURITY.md "deniable replacement").
+    // Hashes only, never receipt codes: a code next to its ballot hash would let
+    // anyone holding a voter's code read that voter's ballot from this export.
+    // Ordered by hash, so the order says nothing about when ballots were cast.
     db.ballotReceipt.findMany({
       where: { electionId: id, supersededAt: null },
-      select: { receiptCode: true, ballotHash: true },
-      orderBy: { receiptCode: "asc" },
+      select: { ballotHash: true },
+      orderBy: [{ ballotHash: "asc" }, { id: "asc" }],
     }),
     db.voter.aggregate({ where: { electionId: id }, _count: { id: true } }),
     getResultsForElection(id),

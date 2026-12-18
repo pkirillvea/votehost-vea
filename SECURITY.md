@@ -20,7 +20,7 @@ It is **not** designed to defend against:
 |---|---|
 | Ballot anonymity | ✓ — votes are not linked to voter identity in the database |
 | Voter authenticity | ✓ — magic-link tokens are SHA-256 hashed; plain tokens are never stored |
-| Tally integrity | ✓ — SHA-256 tally hash published at election close; anyone can recompute from the audit export |
+| Tally integrity | ✓ — SHA-256 tally hash published at election close; an auditor holding the (restricted) audit export can recompute it |
 | End-to-end verifiability | ✗ — not provided; see Helios or Belenios for E2E-verifiable voting |
 | Coercion resistance | ✗ — not provided |
 | Multi-admin collusion resistance | ✗ — not provided (server-trust model) |
@@ -77,7 +77,7 @@ What this does **not** cover:
 
   Anyone who can read the database volume, or a disk snapshot or server backup of it, can link voters to ballots from whatever of this remains.
 - **Backups made before this protection** contain cast times, and disk-level backups taken before the step above contain the pre-upgrade WAL. Replace them with new backups and delete the old ones.
-- **Mail.** The mail server sees each recipient's address next to their receipt code, and the receipt code identifies the ballot through the audit export. It also sees who received a "ballot replaced" notice, and when.
+- **Mail.** The mail server sees each recipient's address next to their receipt code. Together with database access, that links the voter to their ballot (see "Receipt codes and the audit export"). It also sees who received a "ballot replaced" notice, and when. Keep the mail provider's stored-message retention short, or off, around an election.
 
 ### After each election closes
 
@@ -116,14 +116,20 @@ We aim to acknowledge reports within 48 hours and resolve critical issues within
 
 When ballot replacement is enabled for an election (the default), a voter's receipt code is a **bearer credential**. The following properties must be understood:
 
-- Anyone who holds a receipt code can learn the content of that ballot by cross-referencing the code against the published audit export.
 - Anyone who holds a receipt code can replace the corresponding ballot **using any valid voting link for that election** — they do not need the original voter's own link. This means a leaked receipt code allows an attacker to silently delete another voter's ballot while the attacker's own ballot remains (effectively a double-count suppression). This cannot be prevented without breaking ballot anonymity, since the system cannot link a receipt to a specific voter at replacement time.
 - Voters should keep their receipt confirmation emails strictly private. A compromised mailbox typically exposes both the magic link and the receipt code, which together give full control of that ballot.
 - A voter is notified by email whenever their ballot is replaced — this is the detection channel for an unexpected replacement. (The `/verify` page deliberately does not reveal replacement; see below.)
 - This feature improves coercion resistance: a voter who was coerced into voting a certain way can privately replace their ballot using their own receipt code before the election closes.
-- The system does not provide receipt-freeness. Voters can prove how they voted to a third party by sharing their receipt code.
+- The system does not provide receipt-freeness. A receipt code alone no longer shows how a ballot voted to someone without database access, but a voter can still show their ballot some other way (a photo of the screen), and anyone with database access can read the ballot behind a code.
 - Organizers can disable ballot replacement mid-election (via the election settings) if a receipt leak is suspected — this is exactly when the kill switch matters.
 - There is **no recovery for a lost receipt code**. Receipts are not linked to voters (that is the anonymity guarantee), so an organizer cannot look one up or reset a single voter's ballot. The original ballot still counts; it simply can no longer be replaced. The only administrative remedy is the election-wide ballot reset, which deletes every ballot and re-invites every voter.
+
+### Receipt codes and the audit export
+
+- **The audit export lists ballot hashes, not receipt codes.** Each current receipt appears only as the hash of its ballot, so a receipt code can't be looked up in the export, and the export can't tell anyone how the ballot behind a given code voted. `verify.mjs` matches receipts to ballots by hash and doesn't need the codes.
+- **The audit export is restricted all the same.** It holds every ballot's choices, grouped by ballot. Give it to named auditors only; never post it publicly or send it to voters. The app allows only accounts with access to the election to download it.
+- **Anyone with database access can still link a receipt code to a ballot.** The receipt table stores each code with its ballot hash and ballot id. That covers the live database, its backups (in-app backups and `pg_dump`s), disk snapshots, and anyone who can run queries on the server. Protect those as you protect the ballots themselves.
+- **No voter-facing screen or email shows a ballot hash.** Voters see only their receipt code (confirmation screen, kiosk receipt screen, receipt email), and the public `/verify` page answers only whether a code exists, plus the election's overall tally hash.
 
 ### Deniable replacement
 

@@ -427,7 +427,7 @@ VoteHost Elections uses a layered verification system so that any interested par
 
 **Tally hash** — when an election closes, the server computes a SHA-256 hash of every vote record in canonical form and stores it with the election. This hash is displayed on the admin results page and embedded in every export (PDF footer, CSV header comment, XLSX "Verification" sheet). Because the hash is derived from the raw votes, any after-the-fact change to the database — even a single vote — would produce a different hash.
 
-**Audit export** — administrators can download a full anonymised audit package (JSON) from the results page under **Export → Audit export (JSON)**. It contains every vote record (with `ballotId` grouping, but no voter identity), every ballot receipt hash, the tally hash, and the algorithm description needed to recompute it independently.
+**Audit export** — administrators can download a full anonymised audit package (JSON) from the results page under **Export → Audit export (JSON)**. It contains every vote record (with `ballotId` grouping, but no voter identity), every ballot receipt hash, the tally hash, and the algorithm description needed to recompute it independently. It lists each receipt's ballot hash but never the receipt codes, so a voter's code can't be looked up in it. Treat it as restricted all the same: give it to named auditors only and don't post it (see SECURITY.md, "Receipt codes and the audit export").
 
 ### What an independent auditor can verify
 
@@ -774,7 +774,7 @@ VoteHost is designed for small-organisation elections (HOAs, clubs, small nonpro
 
 - **Ballot anonymity** — votes are not linked to voter identity in the database
 - **Voter authenticity** — magic-link tokens are SHA-256 hashed; plain tokens are never stored
-- **Tally integrity** — a SHA-256 hash of the final tally is published at election close; anyone can recompute it from the audit export (see [Election verification](#election-verification))
+- **Tally integrity** — a SHA-256 hash of the final tally is published at election close; an auditor holding the (restricted) audit export can recompute it (see [Election verification](#election-verification))
 - **Admin 2FA** — TOTP two-factor authentication is available for all roles; ADMIN and ORGANIZER users are prompted to enroll on first login (dismissible, not enforced at the gate)
 
 VoteHost uses a **server-trust model** — the organisation running the server is trusted. It is not end-to-end verifiable like [Helios](https://heliosvoting.org/) or [Belenios](https://www.belenios.org/). If you need a cryptographically verifiable ballot, those platforms are better suited.
