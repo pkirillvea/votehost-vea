@@ -9,7 +9,7 @@ import { db } from "@/lib/db"
 import type { SessionPayload } from "@/lib/auth"
 import { recordActivity } from "@/lib/recordActivity"
 import { rateLimit, rateLimitResponse } from "@/lib/rateLimit"
-import { renderVoterEmail, sendTestVoterEmail, type VoterEmailSample } from "@/lib/email"
+import { getSenderDisplay, renderVoterEmail, sendTestVoterEmail, type VoterEmailSample } from "@/lib/email"
 import {
   FIELD_LIMITS,
   TEMPLATE_FIELDS,
@@ -221,8 +221,9 @@ export async function previewTemplate(level: Level, key: string, req: Request, s
   if (!rl.ok) return rateLimitResponse(rl.resetAt) as NextResponse
   const text = await textFromBody(level, key, await req.json().catch(() => ({})))
   if (text instanceof NextResponse) return text
-  const rendered = await renderVoterEmail(key, await previewSample(level), text)
-  return NextResponse.json(rendered)
+  // The sender is read on every preview, so a change in the email settings shows up at once.
+  const [rendered, from] = await Promise.all([renderVoterEmail(key, await previewSample(level), text), getSenderDisplay()])
+  return NextResponse.json({ ...rendered, from })
 }
 
 /** POST test: send the (unsaved) text with sample data to the signed-in user's own address. */

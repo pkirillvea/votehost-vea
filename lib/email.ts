@@ -89,6 +89,12 @@ async function getAllEmailConfig(): Promise<EmailConfig> {
   }
 }
 
+/** The sender as recipients see it, from the global email settings (for the template preview). */
+export async function getSenderDisplay(): Promise<{ name: string; address: string; configured: boolean }> {
+  const [config, configured] = await Promise.all([getAllEmailConfig(), isEmailConfigured()])
+  return { name: config.fromName, address: config.fromAddress, configured }
+}
+
 export async function isEmailConfigured(): Promise<boolean> {
   const rows = await db.setting.findMany({ where: { key: { in: [...ALL_KEYS] } } })
   const map: Record<string, string> = {}

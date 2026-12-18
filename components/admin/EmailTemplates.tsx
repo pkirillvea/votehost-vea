@@ -50,6 +50,8 @@ type Props = {
   electionStarted?: boolean
 }
 
+type Preview = { subject: string; html: string; from: { name: string; address: string; configured: boolean } }
+
 const FIELD_LABEL: Record<TemplateField, string> = { subject: "Subject", intro: "Intro", closing: "Closing" }
 const FIELD_HELP: Record<TemplateField, string> = {
   subject: "",
@@ -184,7 +186,10 @@ function TemplateEditor({
   const [error, setError] = useState<string | null>(null)
   const [resetOpen, setResetOpen] = useState(false)
   const [leaveOpen, setLeaveOpen] = useState(false)
-  const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null)
+  const [preview, setPreview] = useState<Preview | null>(null)
+  // Bumped when the window regains focus: a sender changed in the email
+  // settings (another tab) then shows up in the preview without a reload.
+  const [focusTick, setFocusTick] = useState(0)
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [testing, setTesting] = useState(false)
   const refs = {
@@ -215,6 +220,12 @@ function TemplateEditor({
     return TEMPLATE_FIELDS.some((f) => normalizeTemplateText(f, fields[f]) !== normalizeTemplateText(f, detail.effective[f].text))
   }, [detail, fields])
 
+  useEffect(() => {
+    const onFocus = () => setFocusTick((n) => n + 1)
+    window.addEventListener("focus", onFocus)
+    return () => window.removeEventListener("focus", onFocus)
+  }, [])
+
   // Preview of the unsaved text, rendered by the server's real email builders.
   useEffect(() => {
     if (!detail) return
@@ -230,13 +241,13 @@ function TemplateEditor({
         const { ok, data } = await jsonOrError(res)
         if (!ok) { setPreviewError((data.error as string) ?? "Preview unavailable"); return }
         setPreviewError(null)
-        setPreview(data as { subject: string; html: string })
+        setPreview(data as unknown as Preview)
       } catch {
         // aborted by a newer keystroke
       }
     }, 400)
     return () => { clearTimeout(t); ctrl.abort() }
-  }, [detail, fields, url])
+  }, [detail, fields, url, focusTick])
 
   async function save(): Promise<boolean> {
     setSaving(true)
@@ -425,9 +436,19 @@ function TemplateEditor({
               {testing ? "Sending…" : "Send test to me"}
             </Button>
           </div>
-          <p className="text-[12.5px] mb-2 break-words" style={{ color: "var(--vh-ink-soft)" }}>
-            <span style={{ color: "var(--vh-muted)" }}>Subject: </span>{preview?.subject ?? "…"}
-          </p>
+          <div className="mb-2 rounded-[10px] px-3.5 py-3" style={{ border: "1px solid var(--vh-line)", background: "var(--vh-surface)" }}>
+            <p className="text-[12.5px] mb-1.5 break-words" style={{ color: "var(--vh-muted)" }} data-testid="preview-from">
+              Sent from:{" "}
+              <span style={{ color: "var(--vh-ink-soft)" }}>
+                {preview?.from ? `${preview.from.name} <${preview.from.address}>` : "…"}
+              </span>
+              {preview?.from && !preview.from.configured && <span> · email isn&apos;t set up yet</span>}
+            </p>
+            <p className="text-[11.5px] uppercase tracking-[0.04em] font-medium" style={{ color: "var(--vh-muted)" }}>Subject</p>
+            <p className="text-[18px] font-semibold leading-snug break-words" style={{ color: "var(--vh-ink)" }} data-testid="preview-subject">
+              {preview?.subject ?? "…"}
+            </p>
+          </div>
           {previewError && <p className="text-[12.5px] mb-2" style={{ color: "var(--vh-danger)" }}>{previewError}</p>}
           <iframe
             title="Email preview"
