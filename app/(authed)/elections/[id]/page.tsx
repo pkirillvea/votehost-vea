@@ -160,7 +160,7 @@ export default async function EditElectionPage({ params }: { params: Promise<{ i
         <p className="text-[13px] mb-4" style={{ color: "var(--vh-muted)" }}>These actions are permanent and cannot be undone.</p>
         <div className="flex flex-wrap gap-3">
           {election.status === "ACTIVE" && !election.firstVoteAt && (
-            <CancelActivationButton electionId={id} electionTitle={election.title} />
+            <CancelActivationButton electionId={id} electionTitle={election.title} invitedCount={invitedCount} />
           )}
           {election.status === "ACTIVE" && !isPendingReview && (
             <CloseElectionEarlyButton id={id} title={election.title} hasWriteIns={hasWriteIns} variant="danger" />

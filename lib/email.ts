@@ -1543,7 +1543,7 @@ function buildActivationCancelledVoterHtml(voter: ActivationCancelledVoter, elec
   `)
 }
 
-function buildActivationCancelledAdminHtml(electionTitle: string, organizerEmail: string, notifiedCount: number, branding: ResolvedBranding): string {
+function buildActivationCancelledAdminHtml(electionTitle: string, organizerEmail: string, invitedCount: number, votersEmailed: boolean, branding: ResolvedBranding): string {
   const title = escapeHtml(electionTitle)
   const organizer = escapeHtml(organizerEmail)
   const electionsUrl = escapeHtml(absolutizeUrl("/elections"))
@@ -1554,9 +1554,11 @@ function buildActivationCancelledAdminHtml(electionTitle: string, organizerEmail
       <p style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14.5px;color:${C.inkSoft};line-height:1.6;">
         <strong style="color:${C.ink};">${organizer}</strong> cancelled the activation of
         <strong style="color:${C.ink};">${title}</strong> and returned it to Draft status.
-        ${notifiedCount > 0
-          ? `${notifiedCount} invited voter${notifiedCount !== 1 ? "s" : ""} received a postponement notice.`
-          : "No voters had been invited yet."}
+        ${invitedCount === 0
+          ? "No voters had been invited yet."
+          : votersEmailed
+            ? `${invitedCount} invited voter${invitedCount !== 1 ? "s were" : " was"} sent a postponement notice.`
+            : `${invitedCount} voter${invitedCount !== 1 ? "s had" : " had"} been invited; they were <strong style="color:${C.ink};">not</strong> emailed about the postponement.`}
       </p>
     </td></tr>
     <tr><td style="padding:0 32px 14px;">
@@ -1606,13 +1608,13 @@ export async function sendActivationCancelledVoterNotices(
   console.log(`[sendActivationCancelledVoterNotices] election=${electionTitle} sent=${sent} failed=${failed}`)
 }
 
-export async function sendActivationCancelledAdminNotice(electionTitle: string, organizerEmail: string, notifiedCount: number): Promise<void> {
+export async function sendActivationCancelledAdminNotice(electionTitle: string, organizerEmail: string, invitedCount: number, votersEmailed: boolean): Promise<void> {
   const branding = await getResolvedBranding()
   const config = await getAllEmailConfig()
   const admins = await db.adminUser.findMany({ where: { role: "ADMIN" }, select: { email: true } })
   if (admins.length === 0) return
   const subject = `Activation cancelled — ${electionTitle}`
-  const html = buildActivationCancelledAdminHtml(electionTitle, organizerEmail, notifiedCount, branding)
+  const html = buildActivationCancelledAdminHtml(electionTitle, organizerEmail, invitedCount, votersEmailed, branding)
   const results = await Promise.allSettled(admins.map((a) => sendRawEmail(config, a.email, subject, html)))
   let sent = 0
   let failed = 0

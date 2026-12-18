@@ -117,6 +117,17 @@ function getDetail(log: LogEntry): string | null {
     return fields.length ? `${meta.templateLabel}: ${fields.join(", ")}` : meta.templateLabel
   }
 
+  // Postponed (activation cancelled): whether the organizer chose to email the invited voters.
+  // Entries from before the choice existed carry only votersNotified (everyone invited was emailed).
+  if (action === "election.cancel_activation" && meta) {
+    const invited = typeof meta.votersInvited === "number" ? meta.votersInvited : n(meta.votersNotified)
+    if (invited === 0) return "No voters had been invited"
+    const emailed = typeof meta.votersEmailed === "boolean" ? meta.votersEmailed : true
+    return emailed
+      ? `Postponed and emailed ${invited} invited voter${invited !== 1 ? "s" : ""}`
+      : `Postponed without emailing voters (${invited} invited)`
+  }
+
   // Ballot structural diff
   if (action === "election.ballot_update" && meta) {
     const added   = Array.isArray(meta.added)   ? (meta.added   as string[]) : []

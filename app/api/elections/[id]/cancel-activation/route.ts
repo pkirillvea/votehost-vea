@@ -36,7 +36,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const body = await req.json().catch(() => null)
   if (!body) return NextResponse.json({ error: "Invalid JSON" }, { status: 400 })
 
-  const { confirmation } = body as { confirmation?: string }
+  const { confirmation, notifyVoters } = body as { confirmation?: string; notifyVoters?: unknown }
+  // The organizer chooses whether invited voters get the "voting postponed"
+  // email; there's no default, so an old or hand-made request can't email
+  // everyone by leaving the field out.
+  if (typeof notifyVoters !== "boolean") {
+    return NextResponse.json({ error: "Choose whether to email the invited voters." }, { status: 400 })
+  }
   if (confirmation !== election.title) {
     return NextResponse.json(
       { error: `Type the election title exactly to confirm: "${election.title}"` },
@@ -86,10 +92,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     )
   }
 
-  sendActivationCancelledVoterNotices(invitedVoters, election.title, election.brandLogoUrl, election.id).catch((err) =>
-    console.error("[cancel-activation] voter notifications threw:", err)
-  )
-  sendActivationCancelledAdminNotice(election.title, session.email, invitedVoters.length).catch((err) =>
+  if (notifyVoters) {
+    sendActivationCancelledVoterNotices(invitedVoters, election.title, election.brandLogoUrl, election.id).catch((err) =>
+      console.error("[cancel-activation] voter notifications threw:", err)
+    )
+  }
+  sendActivationCancelledAdminNotice(election.title, session.email, invitedVoters.length, notifyVoters).catch((err) =>
     console.error("[cancel-activation] admin notification threw:", err)
   )
 
@@ -100,8 +108,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     targetType: "election",
     targetId: id,
     targetLabel: election.title,
-    metadata: { votersNotified: invitedVoters.length },
+    metadata: { votersEmailed: notifyVoters, votersInvited: invitedVoters.length, votersNotified: notifyVoters ? invitedVoters.length : 0 },
   })
 
-  return NextResponse.json({ ok: true, votersNotified: invitedVoters.length })
+  return NextResponse.json({ ok: true, votersEmailed: notifyVoters, votersNotified: notifyVoters ? invitedVoters.length : 0 })
 }
