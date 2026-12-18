@@ -2,7 +2,7 @@
 
 - **Target:** `Cableboy1515/VoteHost:main`
 - **Branch on the fork:** `upstream-fix/verify-blank-ballots`, cut from `upstream/main`.
-- **Commit to bring over:** "fix(verify): count blank ballots; match receipts to ballots one-to-one" on `vea/restore-rewrite` (see `.github/UPSTREAM-PRS.md`, item 9). `verify.mjs`, its README copy and `lib/verifyScript.test.ts` should apply as they are; add the test to `npm test` by hand. Leave out VEA-only files (`.github/*`).
+- **Commit to bring over:** "fix(verify): count blank ballots; match receipts to ballots one-to-one" on `vea/main` (from `vea/restore-rewrite`; see `.github/UPSTREAM-PRS.md`, item 9). `verify.mjs`, its README copy and `lib/verifyScript.test.ts` should apply as they are; add the test to `npm test` by hand. Leave out VEA-only files (`.github/*`).
 - **Before opening:** run `npm test` on the upstream branch, and `node verify.mjs` on a real audit export.
 
 ---
